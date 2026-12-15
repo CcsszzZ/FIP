@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AutoTaskHealthStatus,
   BusinessFormatId,
@@ -15,7 +15,6 @@ import {
   BUSINESS_FORMATS,
   createInitialFormatTasks,
   createInitialPeriods,
-  normalizeClosingRole,
   OPERATORS,
 } from './data/closingTasks';
 import { Sidebar, WorkspaceTabId } from './components/Sidebar';
@@ -29,15 +28,7 @@ import {
   getDefaultDateMappingForPeriod,
   getTemplateFormatForPeriod,
 } from './utils/dateMapping';
-import { computeDefaultTaskCodeMap, formatTaskMode } from './utils/taskCodes';
-
-const STORAGE_KEY = 'fip_monthly_closing_periods_v9';
-const TEMPLATE_STORAGE_KEY = 'fip_monthly_closing_templates_v2';
-const LEGACY_STORAGE_KEY_V8 = 'fip_monthly_closing_periods_v8';
-const LEGACY_STORAGE_KEY_V7 = 'fip_monthly_closing_periods_v7';
-const LEGACY_STORAGE_KEY_V6 = 'fip_monthly_closing_periods_v6';
-const LEGACY_STORAGE_KEY_V5 = 'fip_monthly_closing_periods_v5';
-const LEGACY_TEMPLATE_STORAGE_KEY_V1 = 'fip_monthly_closing_templates_v1';
+import { formatTaskMode } from './utils/taskCodes';
 
 const ALL_TAB_DEFS: Record<WorkspaceTabId, TabDefinition> = {
   tracker: { id: 'tracker', label: '月结事项执行' },
@@ -223,135 +214,6 @@ function syncParentStatuses(tasks: ClosingTask[]): ClosingTask[] {
   return tasks.map((t) => byId.get(t.id) ?? t);
 }
 
-function migrateFormatTasks(
-  tasks: ClosingTask[],
-  isCommunityStore: boolean
-): ClosingTask[] {
-  const defaultCodes = computeDefaultTaskCodeMap(tasks);
-  const migrated = tasks.map((task) => {
-    let updatedTask = task;
-    if (isCommunityStore) {
-      if (task.id === 'T-15' && task.title.startsWith('执行程序：')) {
-        updatedTask = {
-          ...updatedTask,
-          title: updatedTask.title.replace(/^执行程序：/, ''),
-        };
-      }
-      if (
-        (task.id === 'T-16' ||
-          task.id === 'sc-16-1' ||
-          task.id === 'sc-16-2' ||
-          task.id === 'T-17' ||
-          task.id === 'sc-17-1' ||
-          task.id === 'sc-17-2') &&
-        task.operationMode === '系统自动出具报表；负责团队跟进差异项闭环'
-      ) {
-        updatedTask = {
-          ...updatedTask,
-          operationMode: '手工',
-          autoStatus: null,
-        };
-      }
-      if (
-        (task.id === 'T-20' ||
-          task.id === 'sc-20-1' ||
-          task.id === 'sc-20-2') &&
-        task.operationMode === '手动'
-      ) {
-        updatedTask = {
-          ...updatedTask,
-          operationMode: '自动',
-          autoStatus:
-            updatedTask.status === TaskStatus.COMPLETED
-              ? updatedTask.autoStatus ?? '正常'
-              : null,
-        };
-      }
-    }
-    if (
-      formatTaskMode(updatedTask.operationMode) !== '手工' &&
-      updatedTask.status === TaskStatus.PENDING &&
-      updatedTask.autoStatus === '正常'
-    ) {
-      updatedTask = {
-        ...updatedTask,
-        autoStatus: null,
-      };
-    }
-    return {
-      ...updatedTask,
-      taskCode:
-        updatedTask.taskCode !== undefined
-          ? updatedTask.taskCode
-          : defaultCodes.get(updatedTask.id) ?? '',
-      businessFormat:
-        !updatedTask.businessFormat ||
-        (updatedTask.businessFormat as string) === '全部'
-          ? 'ALL'
-          : updatedTask.businessFormat,
-      wmOwner: normalizeClosingRole(updatedTask.wmOwner),
-    };
-  });
-  return syncParentStatuses(migrated);
-}
-
-const SINGLE_AUTO_CHILD_LABEL_MIGRATIONS: Record<string, string> = {
-  'sc-6-1': '确认VA期间已打开并检查系统自动打开DCM期间',
-  'sc-7-1': '库存账进销存一致性及期末库存差异检查',
-  'sc-8-1': '库存账负库存、成本差异及明细账与SAP凭证一致性检查',
-  'sc-11-1': '核查关联交易月末对账报表并确认三次对账无失败数据',
-  'sc-18-1': '运行“明细账明细查询报表”排查未生成凭证记录并确认无差异',
-  'sc-19-1': '运行“凭证明细查询报表”核查未过账凭证并确认无差异',
-  'sc-20-1': '确认7项期间关闭系统强控项检查完成并关闭SBL期间',
-};
-
-function trimAutoParentChildrenToOne(tasks: ClosingTask[]): ClosingTask[] {
-  const autoParentIds = new Set(
-    tasks
-      .filter((t) => formatTaskMode(t.operationMode) !== '手工')
-      .map((t) => t.id)
-  );
-  const childrenByParent = new Map<string, ClosingTask[]>();
-  tasks.forEach((t) => {
-    if (t.parentId && autoParentIds.has(t.parentId)) {
-      const list = childrenByParent.get(t.parentId) ?? [];
-      list.push(t);
-      childrenByParent.set(t.parentId, list);
-    }
-  });
-
-  const removedIds = new Set<string>();
-  childrenByParent.forEach((children) => {
-    if (children.length <= 1) return;
-    const sorted = [...children].sort((a, b) => a.seq - b.seq);
-    sorted.slice(1).forEach((extra) => removedIds.add(extra.id));
-  });
-
-  let changed = removedIds.size > 0;
-  while (changed) {
-    changed = false;
-    tasks.forEach((t) => {
-      if (t.parentId && removedIds.has(t.parentId) && !removedIds.has(t.id)) {
-        removedIds.add(t.id);
-        changed = true;
-      }
-    });
-  }
-
-  const remaining = tasks
-    .filter((t) => !removedIds.has(t.id))
-    .map((t) => {
-      const nextLabel = SINGLE_AUTO_CHILD_LABEL_MIGRATIONS[t.id];
-      return {
-        ...t,
-        ...(nextLabel ? { title: nextLabel, description: nextLabel } : {}),
-        dependencyIds: t.dependencyIds.filter((id) => !removedIds.has(id)),
-      };
-    });
-
-  return syncParentStatuses(normalizeTaskSequences(remaining));
-}
-
 function cloneTasksAsFreshExecution(tasks: ClosingTask[]): ClosingTask[] {
   const fresh = tasks.map((task) => ({
     ...task,
@@ -371,284 +233,31 @@ function cloneTasksAsFreshExecution(tasks: ClosingTask[]): ClosingTask[] {
   return syncParentStatuses(normalizeTaskSequences(fresh));
 }
 
-function trimActiveTasksToTwoExamples(tasks: ClosingTask[]): ClosingTask[] {
-  const exampleParentIds = new Set(['T-01', 'T-02']);
-  const trimmed = tasks.map((task) => {
-    const keepCompleted =
-      exampleParentIds.has(task.id) ||
-      (task.parentId ? exampleParentIds.has(task.parentId) : false);
-
-    if (keepCompleted) {
-      return task.status === TaskStatus.COMPLETED
-        ? {
-            ...task,
-            startedBy: task.startedBy ?? task.executedBy ?? 'Ada Dai',
-            startedAt: task.startedAt ?? task.executedAt ?? '2026-12-04 09:32:10',
-          }
-        : {
-            ...task,
-            status: TaskStatus.COMPLETED,
-            startedBy: task.startedBy ?? 'Ada Dai',
-            startedAt: task.startedAt ?? '2026-12-04 09:32:10',
-            executedBy: task.executedBy ?? 'Ada Dai',
-            executedByRole: task.executedByRole ?? 'GBS-System Maintenance',
-            executedAt: task.executedAt ?? '2026-12-04 09:44:52',
-          };
-    }
-
-    return {
-      ...task,
-      status: TaskStatus.PENDING,
-      autoStatus: null,
-      startedBy: null,
-      startedAt: null,
-      executedBy: null,
-      executedByRole: null,
-      executedAt: null,
-      history: [],
-    };
-  });
-  return syncParentStatuses(trimmed);
-}
-
 function getBaselineMonthId(): string {
   const current = getCurrentMonthId();
   return current > '2026-12' ? current : '2026-12';
 }
 
-function ensureNovemberHistory(list: ClosingPeriodData[]): ClosingPeriodData[] {
-  const hasNov = list.some((p) => p.periodId === '2026-11');
-  const withNov = hasNov
-    ? list
-    : [
-        ...list,
-        ...(createInitialPeriods().filter((p) => p.periodId === '2026-11')),
-      ];
-  return [...withNov].sort((a, b) => b.periodId.localeCompare(a.periodId));
-}
-
 export default function App() {
-  const [periods, setPeriods] = useState<ClosingPeriodData[]>(() => {
-    try {
-      const baselineMonthId = getBaselineMonthId();
-      const rawV9 = localStorage.getItem(STORAGE_KEY);
-      if (rawV9) {
-        const parsed = (JSON.parse(rawV9) as ClosingPeriodData[]).filter(
-          (p) => p.periodId <= baselineMonthId
-        );
-        if (
-          Array.isArray(parsed) &&
-          parsed.length > 0 &&
-          parsed[0]?.tasksByFormat?.COMMUNITY_STORE &&
-          parsed[0]?.dateMapping
-        ) {
-          return ensureNovemberHistory(
-            parsed.map((period) => ({
-              ...period,
-              periodLabel: period.periodLabel.replace(/\s*\([^)]*\)\s*$/, ''),
-              tasksByFormat: {
-                COMMUNITY_STORE: migrateFormatTasks(
-                  period.tasksByFormat.COMMUNITY_STORE ?? [],
-                  true
-                ),
-                SAMS: migrateFormatTasks(period.tasksByFormat.SAMS ?? [], false),
-                HYPER: migrateFormatTasks(
-                  period.tasksByFormat.HYPER ?? [],
-                  false
-                ),
-              },
-            }))
-          );
-        }
-      }
-
-      const rawV8 = localStorage.getItem(LEGACY_STORAGE_KEY_V8);
-      if (rawV8) {
-        const parsed = (JSON.parse(rawV8) as ClosingPeriodData[]).filter(
-          (p) => p.periodId <= baselineMonthId
-        );
-        if (
-          Array.isArray(parsed) &&
-          parsed.length > 0 &&
-          parsed[0]?.tasksByFormat?.COMMUNITY_STORE &&
-          parsed[0]?.dateMapping
-        ) {
-          return ensureNovemberHistory(
-            parsed.map((period) => ({
-              ...period,
-              periodLabel: period.periodLabel.replace(/\s*\([^)]*\)\s*$/, ''),
-              tasksByFormat: {
-                COMMUNITY_STORE: migrateFormatTasks(
-                  period.tasksByFormat.COMMUNITY_STORE ?? [],
-                  true
-                ),
-                SAMS: createInitialFormatTasks(period.periodId, 'SAMS'),
-                HYPER: createInitialFormatTasks(period.periodId, 'HYPER'),
-              },
-            }))
-          );
-        }
-      }
-
-      const rawV7 = localStorage.getItem(LEGACY_STORAGE_KEY_V7);
-      if (rawV7) {
-        const parsed = (JSON.parse(rawV7) as ClosingPeriodData[]).filter(
-          (p) => p.periodId <= baselineMonthId
-        );
-        if (
-          Array.isArray(parsed) &&
-          parsed.length > 0 &&
-          parsed[0]?.tasksByFormat?.COMMUNITY_STORE &&
-          parsed[0]?.dateMapping
-        ) {
-          return ensureNovemberHistory(
-            parsed.map((period) => ({
-              ...period,
-              periodLabel: period.periodLabel.replace(/\s*\([^)]*\)\s*$/, ''),
-              tasksByFormat: {
-                COMMUNITY_STORE: migrateFormatTasks(
-                  period.tasksByFormat.COMMUNITY_STORE ?? [],
-                  true
-                ),
-                SAMS: createInitialFormatTasks(period.periodId, 'SAMS'),
-                HYPER: createInitialFormatTasks(period.periodId, 'HYPER'),
-              },
-            }))
-          );
-        }
-      }
-
-      const rawV6 = localStorage.getItem(LEGACY_STORAGE_KEY_V6);
-      if (rawV6) {
-        const parsed = (JSON.parse(rawV6) as ClosingPeriodData[]).filter(
-          (p) => p.periodId <= baselineMonthId
-        );
-        if (
-          Array.isArray(parsed) &&
-          parsed.length > 0 &&
-          parsed[0]?.tasksByFormat?.COMMUNITY_STORE &&
-          parsed[0]?.dateMapping
-        ) {
-          return ensureNovemberHistory(
-            parsed.map((period) => ({
-              ...period,
-              periodLabel: period.periodLabel.replace(/\s*\([^)]*\)\s*$/, ''),
-              tasksByFormat: {
-                COMMUNITY_STORE: trimAutoParentChildrenToOne(
-                  migrateFormatTasks(
-                    period.tasksByFormat.COMMUNITY_STORE ?? [],
-                    true
-                  )
-                ),
-                SAMS: createInitialFormatTasks(period.periodId, 'SAMS'),
-                HYPER: createInitialFormatTasks(period.periodId, 'HYPER'),
-              },
-            }))
-          );
-        }
-      }
-
-      const rawV5 = localStorage.getItem(LEGACY_STORAGE_KEY_V5);
-      if (rawV5) {
-        const parsed = (JSON.parse(rawV5) as ClosingPeriodData[]).filter(
-          (p) => p.periodId <= baselineMonthId
-        );
-        if (
-          Array.isArray(parsed) &&
-          parsed.length > 0 &&
-          parsed[0]?.tasksByFormat?.COMMUNITY_STORE &&
-          parsed[0]?.dateMapping
-        ) {
-          return ensureNovemberHistory(
-            parsed.map((period) => {
-              const community = trimAutoParentChildrenToOne(
-                migrateFormatTasks(
-                  period.tasksByFormat.COMMUNITY_STORE ?? [],
-                  true
-                )
-              );
-              return {
-                ...period,
-                periodLabel: period.periodLabel.replace(/\s*\([^)]*\)\s*$/, ''),
-                tasksByFormat: {
-                  COMMUNITY_STORE: period.isArchived
-                    ? community
-                    : trimActiveTasksToTwoExamples(community),
-                  SAMS: createInitialFormatTasks(period.periodId, 'SAMS'),
-                  HYPER: createInitialFormatTasks(period.periodId, 'HYPER'),
-                },
-              };
-            })
-          );
-        }
-      }
-    } catch {
-      // Fallback to initial seed data
-    }
-    return createInitialPeriods();
-  });
+  const [periods, setPeriods] = useState<ClosingPeriodData[]>(() =>
+    createInitialPeriods()
+  );
 
   const [configTemplates, setConfigTemplates] = useState<
     Record<BusinessFormatId, ClosingTask[]>
   >(() => {
-    try {
-      const rawTemplates = localStorage.getItem(TEMPLATE_STORAGE_KEY);
-      if (rawTemplates) {
-        const parsed = JSON.parse(rawTemplates) as Record<
-          BusinessFormatId,
-          ClosingTask[]
-        >;
-        if (parsed?.COMMUNITY_STORE && parsed?.SAMS && parsed?.HYPER) {
-          return {
-            COMMUNITY_STORE: cloneTasksAsFreshExecution(
-              migrateFormatTasks(parsed.COMMUNITY_STORE, true)
-            ),
-            SAMS: cloneTasksAsFreshExecution(
-              migrateFormatTasks(parsed.SAMS, false)
-            ),
-            HYPER: cloneTasksAsFreshExecution(
-              migrateFormatTasks(parsed.HYPER, false)
-            ),
-          };
-        }
-      }
-
-      const rawLegacyV1 = localStorage.getItem(LEGACY_TEMPLATE_STORAGE_KEY_V1);
-      if (rawLegacyV1) {
-        const parsed = JSON.parse(rawLegacyV1) as Record<
-          BusinessFormatId,
-          ClosingTask[]
-        >;
-        if (parsed?.COMMUNITY_STORE) {
-          return {
-            COMMUNITY_STORE: cloneTasksAsFreshExecution(
-              migrateFormatTasks(parsed.COMMUNITY_STORE, true)
-            ),
-            SAMS: cloneTasksAsFreshExecution(
-              createInitialFormatTasks('2026-12', 'SAMS')
-            ),
-            HYPER: cloneTasksAsFreshExecution(
-              createInitialFormatTasks('2026-12', 'HYPER')
-            ),
-          };
-        }
-      }
-    } catch {
-      // Fallback to seeding from active period
-    }
     const seedPeriod =
       periods.find((p) => p.periodId === '2026-12') ?? periods[0];
+    const communitySeed = cloneTasksAsFreshExecution(
+      seedPeriod?.tasksByFormat?.COMMUNITY_STORE ??
+        createInitialFormatTasks('2026-12', 'COMMUNITY_STORE')
+    );
     return {
-      COMMUNITY_STORE: cloneTasksAsFreshExecution(
-        seedPeriod?.tasksByFormat?.COMMUNITY_STORE ??
-          createInitialFormatTasks('2026-12', 'COMMUNITY_STORE')
-      ),
+      COMMUNITY_STORE: communitySeed,
       SAMS: cloneTasksAsFreshExecution(
         createInitialFormatTasks('2026-12', 'SAMS')
       ),
-      HYPER: cloneTasksAsFreshExecution(
-        createInitialFormatTasks('2026-12', 'HYPER')
-      ),
+      HYPER: cloneTasksAsFreshExecution(communitySeed),
     };
   });
 
@@ -686,29 +295,6 @@ export default function App() {
   const [runningAutoTaskIds, setRunningAutoTaskIds] = useState<
     Record<string, boolean>
   >({});
-
-  useEffect(() => {
-    try {
-      const baselineMonthId = getBaselineMonthId();
-      const persistablePeriods = periods.filter(
-        (p) => p.periodId <= baselineMonthId
-      );
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(persistablePeriods));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [periods]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        TEMPLATE_STORAGE_KEY,
-        JSON.stringify(configTemplates)
-      );
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [configTemplates]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -1290,9 +876,7 @@ export default function App() {
       <TaskDetailDrawer
         task={drawerTask}
         allTasks={activeFormatTasks}
-        periodId={activePeriod.periodId}
         periodLabel={activePeriod.periodLabel}
-        allPeriods={periods}
         dateMapping={activePeriod.dateMapping}
         currentOperator={currentOperator}
         isArchived={activePeriod.isArchived}

@@ -17,17 +17,14 @@ import {
 import {
   AutoTaskHealthStatus,
   ClosingDateMapping,
-  ClosingPeriodData,
   ClosingTask,
   ExecutionHistoryEntry,
   Operator,
   TaskAttachment,
   TaskStatus,
 } from '../types/closing';
-import { BUSINESS_FORMATS } from '../data/closingTasks';
 import {
   formatWeekdayShort,
-  getTemplateFormatForPeriod,
   resolveTaskNormalDate,
 } from '../utils/dateMapping';
 import { buildTaskCodeMap, formatTaskMode } from '../utils/taskCodes';
@@ -35,9 +32,7 @@ import { buildTaskCodeMap, formatTaskMode } from '../utils/taskCodes';
 interface TaskDetailDrawerProps {
   task: ClosingTask | null;
   allTasks: ClosingTask[];
-  periodId: string;
   periodLabel: string;
-  allPeriods: ClosingPeriodData[];
   dateMapping: ClosingDateMapping;
   currentOperator: Operator;
   isArchived: boolean;
@@ -68,9 +63,7 @@ function formatNow(): string {
 export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   task,
   allTasks,
-  periodId,
   periodLabel,
-  allPeriods,
   dateMapping,
   currentOperator,
   isArchived,
@@ -185,14 +178,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               <span className="font-mono font-medium text-slate-700">
                 {task.system} / {task.module} ({task.moduleName})
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums text-slate-700">
-                {normalDate} {weekday ? `(${weekday})` : ''}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{task.workdayLabel}</span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">截止 {task.cutoffTime}</span>
             </div>
             <h2 className="text-[17px] font-semibold text-slate-900 leading-snug">
               {task.title}
@@ -232,11 +217,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 </span>
               )}
 
-              {childTasks.length > 0 ? (
-                <span className="text-[11px] text-slate-500">
-                  状态随子项执行进度自动同步
-                </span>
-              ) : (
+              {childTasks.length === 0 && (
                 <>
                   {!isArchived &&
                     task.status !== TaskStatus.COMPLETED &&
@@ -308,16 +289,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 </>
               )}
             </div>
-
-            <div className="text-[12px] text-slate-500 font-mono tabular-nums">
-              预计处理时间: {task.estimatedDuration}
-            </div>
           </section>
 
           {/* Standard Specs & Ownership (No SOP) */}
           <section>
             <h3 className="text-[13px] font-semibold text-slate-800 mb-2">
-              月结标准规范及负责角色详情
+              基本信息
             </h3>
             <div className="border border-slate-200 rounded divide-y divide-slate-100 text-[12px]">
               {parentTask && (
@@ -364,18 +341,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 <span className="text-slate-500">事项详细内容</span>
                 <span className="col-span-2 text-slate-800 leading-relaxed">
                   {task.description}
-                </span>
-              </div>
-              <div className="grid grid-cols-3 px-3.5 py-2.5 gap-3">
-                <span className="text-slate-500">关闭前月结检查点</span>
-                <span className="col-span-2 text-slate-800 leading-relaxed">
-                  {task.checkpoint}
-                </span>
-              </div>
-              <div className="grid grid-cols-3 px-3.5 py-2.5 gap-3">
-                <span className="text-slate-500">依赖项说明</span>
-                <span className="col-span-2 text-slate-700 leading-relaxed">
-                  {task.dependencyLabel}
                 </span>
               </div>
               <div className="grid grid-cols-3 px-3.5 py-2.5 gap-3">
@@ -543,7 +508,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             <section>
               <div className="flex items-center justify-between mb-2">
                 <h3 className="text-[13px] font-semibold text-slate-800">
-                  核对子项清单
+                  子项事件
                 </h3>
                 <span className="text-[12px] text-slate-500 tabular-nums">
                   已完成 {checkedCount} / {childTasks.length}
@@ -564,10 +529,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                             {taskCodeMap.get(child.id) || '—'}
                           </span>
                           {child.title}
-                        </div>
-                        <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
-                          {resolveTaskNormalDate(child, dateMapping)} · 截止{' '}
-                          {child.cutoffTime} · 负责角色: {child.wmOwner}
                         </div>
                       </div>
                       <div className="flex items-center gap-2.5 shrink-0">
@@ -709,7 +670,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             )}
           </section>
 
-          {/* Execution History Traceability Section */}
+          {/* Current Period Execution History Section */}
           {(() => {
             const currentHistoryEntries: ExecutionHistoryEntry[] =
               task.history && task.history.length > 0
@@ -742,48 +703,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     }
                     return fallback;
                   })();
-
-            const pastPeriodRecords = [...allPeriods]
-              .filter((p) => p.periodId !== periodId)
-              .sort((a, b) => b.periodId.localeCompare(a.periodId))
-              .map((p) => {
-                const primaryFmt =
-                  p.selectedFormat ?? getTemplateFormatForPeriod(p.periodId);
-                const formatOrder = [
-                  primaryFmt,
-                  ...(['COMMUNITY_STORE', 'SAMS', 'HYPER'] as const).filter(
-                    (f) => f !== primaryFmt
-                  ),
-                ];
-                for (const fmt of formatOrder) {
-                  const list = p.tasksByFormat[fmt] ?? [];
-                  const matched =
-                    list.find((t) => t.id === task.id) ??
-                    list.find(
-                      (t) =>
-                        (taskCode && t.taskCode === taskCode) ||
-                        t.title === task.title
-                    );
-                  if (matched) {
-                    const fmtLabel =
-                      BUSINESS_FORMATS.find((f) => f.id === fmt)?.label ?? fmt;
-                    return {
-                      periodId: p.periodId,
-                      periodLabel: p.periodLabel,
-                      isArchived: p.isArchived,
-                      formatLabel: fmtLabel,
-                      matchedTask: matched,
-                    };
-                  }
-                }
-                return null;
-              })
-              .filter(
-                (item): item is NonNullable<typeof item> => item !== null
-              );
-
-            const totalRecordCount =
-              currentHistoryEntries.length + pastPeriodRecords.length;
 
             const actionBadge = (
               action: ExecutionHistoryEntry['action']
@@ -824,131 +743,44 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     <span>历史记录</span>
                   </h3>
                   <span className="text-[12px] text-slate-500 font-mono tabular-nums">
-                    共 {totalRecordCount} 条追溯记录
+                    共 {currentHistoryEntries.length} 条记录
                   </span>
                 </div>
 
-                {totalRecordCount === 0 ? (
+                {currentHistoryEntries.length === 0 ? (
                   <div className="border border-slate-200 rounded p-4 text-center text-[12px] text-slate-400">
-                    暂无该事项的历史执行记录
+                    暂无该事项在 {periodLabel} 的执行记录
                   </div>
                 ) : (
-                  <div className="space-y-3">
-                    {currentHistoryEntries.length > 0 && (
-                      <div className="border border-slate-200 rounded overflow-hidden">
-                        <div className="px-3.5 py-2 bg-[#F8FAFC] border-b border-slate-200 text-[11px] font-semibold text-slate-600 flex items-center justify-between">
-                          <span>本期操作记录（{periodLabel}）</span>
-                          <span className="font-mono tabular-nums text-slate-400">
-                            {currentHistoryEntries.length} 条
-                          </span>
-                        </div>
-                        <div className="divide-y divide-slate-100">
-                          {currentHistoryEntries.map((entry) => (
-                            <div
-                              key={entry.id}
-                              className="px-3.5 py-2.5 text-[12px] space-y-1 hover:bg-slate-50"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  {actionBadge(entry.action)}
-                                  <span className="font-medium text-slate-800 truncate">
-                                    {entry.operatorName}
-                                  </span>
-                                  <span className="text-[11px] text-slate-400 truncate">
-                                    ({entry.operatorRole})
-                                  </span>
-                                </div>
-                                <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
-                                  {entry.timestamp}
-                                </span>
-                              </div>
-                              {entry.note && (
-                                <div className="text-[11px] text-slate-600 leading-relaxed pl-0.5">
-                                  {entry.note}
-                                </div>
-                              )}
+                  <div className="border border-slate-200 rounded overflow-hidden">
+                    <div className="divide-y divide-slate-100">
+                      {currentHistoryEntries.map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="px-3.5 py-2.5 text-[12px] space-y-1 hover:bg-slate-50"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              {actionBadge(entry.action)}
+                              <span className="font-medium text-slate-800 truncate">
+                                {entry.operatorName}
+                              </span>
+                              <span className="text-[11px] text-slate-400 truncate">
+                                ({entry.operatorRole})
+                              </span>
                             </div>
-                          ))}
+                            <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
+                              {entry.timestamp}
+                            </span>
+                          </div>
+                          {entry.note && (
+                            <div className="text-[11px] text-slate-600 leading-relaxed pl-0.5">
+                              {entry.note}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    )}
-
-                    {pastPeriodRecords.length > 0 && (
-                      <div className="border border-slate-200 rounded overflow-hidden">
-                        <div className="px-3.5 py-2 bg-[#F8FAFC] border-b border-slate-200 text-[11px] font-semibold text-slate-600 flex items-center justify-between">
-                          <span>往期执行追溯</span>
-                          <span className="font-mono tabular-nums text-slate-400">
-                            {pastPeriodRecords.length} 个期间
-                          </span>
-                        </div>
-                        <div className="divide-y divide-slate-100">
-                          {pastPeriodRecords.map((rec) => {
-                            const mt = rec.matchedTask;
-                            const statusText =
-                              mt.status === TaskStatus.COMPLETED
-                                ? '已完成'
-                                : mt.status === TaskStatus.IN_PROGRESS
-                                ? '进行中'
-                                : '待执行';
-                            const statusCls =
-                              mt.status === TaskStatus.COMPLETED
-                                ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#15803D]'
-                                : mt.status === TaskStatus.IN_PROGRESS
-                                ? 'bg-[#E0F2FE] border-[#7DD3FC] text-[#0369A1]'
-                                : 'bg-slate-100 border-slate-300 text-slate-700';
-
-                            return (
-                              <div
-                                key={rec.periodId}
-                                className="px-3.5 py-2.5 text-[12px] space-y-1.5 hover:bg-slate-50"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2">
-                                    <span className="font-semibold text-slate-800 tabular-nums">
-                                      {rec.periodLabel}
-                                    </span>
-                                    <span className="text-[11px] text-slate-500 px-1.5 py-0.5 rounded-[2px] bg-slate-100">
-                                      {rec.formatLabel}
-                                    </span>
-                                    {rec.isArchived && (
-                                      <span className="text-[11px] text-slate-500">
-                                        · 已归档
-                                      </span>
-                                    )}
-                                  </div>
-                                  <span
-                                    className={`inline-flex items-center px-2 py-0.5 rounded-[2px] border text-[11px] font-semibold ${statusCls}`}
-                                  >
-                                    {statusText}
-                                  </span>
-                                </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-slate-500">
-                                  <div>
-                                    执行人：
-                                    <span className="text-slate-700 font-medium">
-                                      {mt.executedBy ??
-                                        mt.startedBy ??
-                                        (mt.wmOwner || '—')}
-                                    </span>
-                                  </div>
-                                  <div className="font-mono tabular-nums">
-                                    完成时间：
-                                    <span className="text-slate-700">
-                                      {mt.executedAt ?? mt.startedAt ?? '—'}
-                                    </span>
-                                  </div>
-                                </div>
-                                {mt.remark && (
-                                  <div className="text-[11px] text-slate-600 bg-[#F8FAFC] border border-slate-100 rounded px-2.5 py-1.5">
-                                    {mt.remark}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
+                      ))}
+                    </div>
                   </div>
                 )}
               </section>

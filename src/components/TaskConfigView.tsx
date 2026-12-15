@@ -330,7 +330,7 @@ export const TaskConfigView: React.FC<TaskConfigViewProps> = ({
             className="h-8 px-3.5 bg-[#0095C8] hover:bg-[#007CA8] text-white rounded-[3px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>新增月结事项</span>
+            <span>新增事项</span>
           </button>
         </div>
       </section>
@@ -587,7 +587,7 @@ export const TaskConfigView: React.FC<TaskConfigViewProps> = ({
               <div>
                 <h2 className="text-[16px] font-semibold text-slate-900">
                   {isNewMode
-                    ? '新增月结事项配置'
+                    ? '新增事项配置'
                     : `编辑事项配置 · ${editingTask.title}`}
                 </h2>
                 <p className="text-[12px] text-slate-500 mt-0.5">
@@ -726,24 +726,8 @@ export const TaskConfigView: React.FC<TaskConfigViewProps> = ({
                 </div>
               </div>
 
-              {/* Row 2: Duration & Task Mode */}
+              {/* Row 2: Task Mode */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-600 font-medium mb-1">
-                    预计处理时间
-                  </label>
-                  <input
-                    type="text"
-                    value={editingTask.estimatedDuration}
-                    onChange={(e) =>
-                      setEditingTask({
-                        ...editingTask,
-                        estimatedDuration: e.target.value,
-                      })
-                    }
-                    className="w-full h-9 px-3 font-mono border border-slate-300 rounded-[3px] focus:outline-none focus:border-[#0095C8]"
-                  />
-                </div>
                 <div>
                   <label className="block text-slate-600 font-medium mb-1">
                     任务方式
@@ -785,12 +769,6 @@ export const TaskConfigView: React.FC<TaskConfigViewProps> = ({
                       className="h-7 w-52 px-2.5 text-[11px] bg-white border border-slate-300 rounded-[3px] focus:outline-none focus:border-[#0095C8]"
                     />
                   </div>
-
-                  {editingChildCount > 0 && (
-                    <div className="px-3 py-1.5 bg-[#F8FAFC] border border-slate-200 rounded-[3px] text-[11px] text-slate-500">
-                      当前事项下已有 {editingChildCount} 项子任务关联，可选择“无”保持独立顶级事项或检索挂载至其他任务项下。
-                    </div>
-                  )}
 
                   {editingTask.parentId && taskMap.get(editingTask.parentId) && (
                     <div className="flex flex-wrap gap-1.5 p-2 bg-[#F8FAFC] border border-slate-200 rounded-[3px]">

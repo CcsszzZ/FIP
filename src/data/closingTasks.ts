@@ -2109,11 +2109,9 @@ export function createInitialFormatTasks(
   formatId: BusinessFormatId
 ): ClosingTask[] {
   const raw =
-    formatId === 'COMMUNITY_STORE'
+    formatId === 'COMMUNITY_STORE' || formatId === 'HYPER'
       ? createBase20Tasks()
-      : formatId === 'SAMS'
-      ? createSamsTasks()
-      : createHyperTasks();
+      : createSamsTasks();
   const formatLabel =
     BUSINESS_FORMATS.find((f) => f.id === formatId)?.label ?? formatId;
   const seeded =

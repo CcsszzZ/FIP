@@ -1,0 +1,6 @@
+{
+  "name": "FIP管理系统 - 月结事项追踪",
+  "description": "FIP平台月结期间20项关账准备事项追踪与执行审计系统，支持按模块、工作日、依赖关系监控任务进度及执行人时间记录。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -13,6 +13,7 @@ import {
   Play,
   RotateCw,
   History,
+  ExternalLink,
 } from 'lucide-react';
 import {
   AutoTaskHealthStatus,
@@ -39,7 +40,9 @@ interface TaskDetailDrawerProps {
   isRunningAuto?: boolean;
   onClose: () => void;
   onSelectTask: (taskId: string) => void;
+  onViewReport: (taskId: string) => void;
   onStartTask: (taskId: string) => void;
+  onExecuteTask: (taskId: string) => void;
   onCompleteTask: (taskId: string) => void;
   onUpdateAutoStatus: (taskId: string, autoStatus: AutoTaskHealthStatus) => void;
   onUploadAttachments: (taskId: string, attachments: TaskAttachment[]) => void;
@@ -70,7 +73,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   isRunningAuto = false,
   onClose,
   onSelectTask,
+  onViewReport,
   onStartTask,
+  onExecuteTask,
   onCompleteTask,
   onUpdateAutoStatus,
   onUploadAttachments,
@@ -92,13 +97,21 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     .filter((t) => t.parentId === task.id)
     .sort((a, b) => a.seq - b.seq);
 
+  const effectiveDependencyIds = Array.from(
+    new Set([
+      ...task.dependencyIds,
+      ...(parentTask?.dependencyIds ?? []),
+    ])
+  ).filter((id) => id !== task.id);
+
   const dependencyTasks = task.dependencyIds
     .map((id) => allTasks.find((t) => t.id === id))
     .filter((t): t is ClosingTask => Boolean(t));
 
-  const uncompletedDeps = dependencyTasks.filter(
-    (d) => d.status !== TaskStatus.COMPLETED
-  );
+  const uncompletedDeps = effectiveDependencyIds
+    .map((id) => allTasks.find((t) => t.id === id))
+    .filter((d): d is ClosingTask => Boolean(d))
+    .filter((d) => d.status !== TaskStatus.COMPLETED);
 
   const checkedCount = childTasks.filter(
     (c) => c.status === TaskStatus.COMPLETED
@@ -224,28 +237,66 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     (isRunningAuto ? (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-[#7DD3FC] bg-[#E0F2FE] text-[12px] font-semibold text-[#0369A1]">
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>脚本运行检查中...</span>
+                        <span>
+                          {formatTaskMode(task.operationMode) === '半自动'
+                            ? '读取报表结果中...'
+                            : '脚本运行检查中...'}
+                        </span>
                       </span>
                     ) : formatTaskMode(task.operationMode) === '自动' ? (
                       <>
                         <button
                           type="button"
+                          disabled={task.status !== TaskStatus.PENDING}
                           onClick={() => onStartTask(task.id)}
-                          className={`h-7 px-2.5 rounded-[3px] border text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer ${
-                            task.autoStatus === '异常'
-                              ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800'
-                              : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+                          className={`h-7 px-2.5 rounded-[3px] border text-[12px] font-medium inline-flex items-center gap-1 ${
+                            task.status === TaskStatus.PENDING
+                              ? 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer'
+                              : 'border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed'
                           }`}
                         >
-                          {task.autoStatus === '异常' ? (
+                          <Play
+                            className={`w-3.5 h-3.5 ${
+                              task.status === TaskStatus.PENDING
+                                ? 'text-[#0095C8]'
+                                : 'text-slate-300'
+                            }`}
+                          />
+                          <span>开始</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={task.status !== TaskStatus.IN_PROGRESS}
+                          onClick={() => onExecuteTask(task.id)}
+                          className={`h-7 px-2.5 rounded-[3px] border text-[12px] font-medium inline-flex items-center gap-1 ${
+                            task.status !== TaskStatus.IN_PROGRESS
+                              ? 'border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed'
+                              : task.autoStatus === '异常'
+                              ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 cursor-pointer'
+                              : 'border-[#7DD3FC] bg-[#F0F9FF] hover:bg-[#E0F2FE] text-[#0369A1] cursor-pointer'
+                          }`}
+                          title={
+                            task.status !== TaskStatus.IN_PROGRESS
+                              ? '请先点击“开始”记录任务开始'
+                              : '点击执行后台脚本（可多次触发）'
+                          }
+                        >
+                          {task.autoStatus === '异常' &&
+                          task.status === TaskStatus.IN_PROGRESS ? (
                             <RotateCw className="w-3.5 h-3.5 text-amber-600" />
                           ) : (
-                            <Play className="w-3.5 h-3.5 text-[#0095C8]" />
+                            <Play
+                              className={`w-3.5 h-3.5 ${
+                                task.status === TaskStatus.IN_PROGRESS
+                                  ? 'text-[#0284C7]'
+                                  : 'text-slate-300'
+                              }`}
+                            />
                           )}
                           <span>
                             {task.autoStatus === '异常'
-                              ? '核对后点击开始再次运行'
-                              : '开始'}
+                              ? '核对后重试执行'
+                              : '执行'}
                           </span>
                         </button>
                         <button
@@ -266,14 +317,75 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                           <span>完成</span>
                         </button>
                       </>
+                    ) : formatTaskMode(task.operationMode) === '半自动' ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={task.status !== TaskStatus.PENDING}
+                          onClick={() => onStartTask(task.id)}
+                          className={`h-7 px-2.5 rounded-[3px] border text-[12px] font-medium inline-flex items-center gap-1 ${
+                            task.status === TaskStatus.PENDING
+                              ? 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer'
+                              : 'border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed'
+                          }`}
+                          title={
+                            task.status === TaskStatus.PENDING
+                              ? '点击开始通知报表负责人并开启接口（仅可触发一次）'
+                              : '半自动事项的“开始”按钮只可触发一次'
+                          }
+                        >
+                          <Play
+                            className={`w-3.5 h-3.5 ${
+                              task.status === TaskStatus.PENDING
+                                ? 'text-[#0095C8]'
+                                : 'text-slate-300'
+                            }`}
+                          />
+                          <span>开始</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            task.status !== TaskStatus.IN_PROGRESS ||
+                            !task.reportUrl
+                          }
+                          onClick={() => onCompleteTask(task.id)}
+                          className={`h-7 px-2.5 rounded-[3px] text-[12px] font-medium inline-flex items-center gap-1 ${
+                            task.status === TaskStatus.IN_PROGRESS &&
+                            Boolean(task.reportUrl)
+                              ? 'bg-[#0095C8] hover:bg-[#007CA8] text-white cursor-pointer'
+                              : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                          }`}
+                          title={
+                            task.status === TaskStatus.IN_PROGRESS &&
+                            Boolean(task.reportUrl)
+                              ? '确认报表结果后点击完成'
+                              : '请先点击“开始”并刷新获取报表URL查看结果'
+                          }
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>完成</span>
+                        </button>
+                      </>
                     ) : (
                       <>
                         <button
                           type="button"
+                          disabled={task.status !== TaskStatus.PENDING}
                           onClick={() => onStartTask(task.id)}
-                          className="h-7 px-2.5 rounded-[3px] border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                          className={`h-7 px-2.5 rounded-[3px] border text-[12px] font-medium inline-flex items-center gap-1 ${
+                            task.status === TaskStatus.PENDING
+                              ? 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer'
+                              : 'border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed'
+                          }`}
                         >
-                          <Play className="w-3.5 h-3.5 text-[#0095C8]" />
+                          <Play
+                            className={`w-3.5 h-3.5 ${
+                              task.status === TaskStatus.PENDING
+                                ? 'text-[#0095C8]'
+                                : 'text-slate-300'
+                            }`}
+                          />
                           <span>开始</span>
                         </button>
                         <button
@@ -344,29 +456,63 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 </span>
               </div>
               <div className="grid grid-cols-3 px-3.5 py-2.5 gap-3">
-                <span className="text-slate-500">任务方式</span>
+                <span className="text-slate-500">任务执行方式</span>
                 <span className="col-span-2 text-slate-800 font-medium">
                   {formatTaskMode(task.operationMode)}
                 </span>
               </div>
+              {(task.executorScript ||
+                formatTaskMode(task.operationMode) === '自动') && (
+                <div className="grid grid-cols-3 px-3.5 py-2.5 gap-3">
+                  <span className="text-slate-500">事项执行器</span>
+                  <span className="col-span-2 text-slate-800 font-medium">
+                    {task.executorScript || '—'}
+                  </span>
+                </div>
+              )}
               {formatTaskMode(task.operationMode) !== '手工' && (
                 <div className="grid grid-cols-3 px-3.5 py-2.5 gap-3 items-center">
                   <span className="text-slate-500">状态</span>
                   <div className="col-span-2">
                     {(() => {
+                      const taskMode = formatTaskMode(task.operationMode);
                       const isParentTask = childTasks.length > 0;
-                      const isChildTask = Boolean(task.parentId);
                       const isReadOnlyBadge =
                         isArchived ||
                         task.status === TaskStatus.COMPLETED ||
-                        isParentTask ||
-                        isChildTask;
+                        isParentTask;
 
                       if (isRunningAuto) {
                         return (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[3px] border border-[#7DD3FC] bg-[#E0F2FE] text-[12px] font-semibold text-[#0369A1]">
                             <Loader2 className="w-3 h-3 animate-spin" />
-                            <span>检查中</span>
+                            <span>
+                              {taskMode === '半自动' ? '读取报表中' : '检查中'}
+                            </span>
+                          </span>
+                        );
+                      }
+
+                      if (taskMode === '半自动') {
+                        if (task.reportUrl) {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => onViewReport(task.id)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-[#BAE6FD] bg-[#F0F9FF] hover:bg-[#E0F2FE] text-[12px] font-mono text-[#0284C7] hover:underline cursor-pointer max-w-full"
+                              title={`点击查看报表结果：${task.reportUrl}`}
+                            >
+                              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">{task.reportUrl}</span>
+                            </button>
+                          );
+                        }
+                        if (task.status === TaskStatus.IN_PROGRESS) {
+                          return <span className="text-slate-400">—</span>;
+                        }
+                        return (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-[3px] border border-slate-200 bg-slate-50 text-[12px] font-medium text-slate-400">
+                            待执行
                           </span>
                         );
                       }
@@ -398,7 +544,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       }
 
                       if (isParentTask) {
-                        return task.status === TaskStatus.COMPLETED ? (
+                        return task.autoStatus === '正常' ||
+                          task.status === TaskStatus.COMPLETED ? (
                           <span className="inline-flex items-center px-2.5 py-0.5 rounded-[3px] border border-[#A7F3D0] bg-[#ECFDF5] text-[12px] font-semibold text-[#15803D]">
                             正常
                           </span>
@@ -696,8 +843,10 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         operatorRole: task.wmOwner,
                         timestamp: task.startedAt,
                         note:
-                          formatTaskMode(task.operationMode) !== '手工'
+                          formatTaskMode(task.operationMode) === '自动'
                             ? '触发系统脚本自动检查'
+                            : formatTaskMode(task.operationMode) === '半自动'
+                            ? '触发报表运行结果读取'
                             : '开始执行任务',
                       });
                     }

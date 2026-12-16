@@ -87,7 +87,10 @@ export interface ClosingTask {
   checkTools: string;
   requiresLeadCheck: 'Y' | 'N';
   operationMode: string;
+  executorScript?: string;
   autoStatus?: AutoTaskHealthStatus | null;
+  reportResult?: string | null;
+  reportUrl?: string | null;
   hardControl: string;
   sopCode?: string;
   sopName?: string;

@@ -68,8 +68,8 @@ export function getTemplateFormatForPeriod(
   if (!match) return 'COMMUNITY_STORE';
   const month = Number(match[2]);
   if (month === 12) return 'HYPER';
-  if (month % 3 === 0) return 'COMMUNITY_STORE';
-  return 'SAMS';
+  if (month === 3 || month === 6 || month === 9) return 'SAMS';
+  return 'COMMUNITY_STORE';
 }
 
 export function getPhaseFromWorkdayLabel(label: string): ClosingDayPhase {

@@ -9,7 +9,7 @@ import {
   TaskStatus,
 } from '../types/closing';
 import { getDefaultDateMappingForPeriod } from '../utils/dateMapping';
-import { computeDefaultTaskCodeMap } from '../utils/taskCodes';
+import { computeDefaultTaskCodeMap, formatTaskMode } from '../utils/taskCodes';
 
 export const CLOSING_ROLES = ['月结管理员A', '月结管理员B'] as const;
 
@@ -94,6 +94,104 @@ export const MODULE_LABELS: Record<FipModule, string> = {
   [FipModule.DCM]: '单据中心',
   [FipModule.INV]: '库存成本',
 };
+
+export const TASK_EXECUTOR_SCRIPTS = [
+  '执行明细账明细查询报表',
+  '执行凭证明细查询报表',
+  '执行科目余额查询报表',
+  '执行SBL月结关闭程序',
+  '执行DCM期间开启检查程序',
+  '执行库存账进销存一致性检查报表',
+  '执行库存账负库存及成本差异检查报表',
+  '执行关联交易月末对账检查报表',
+  '执行季度库存跌价准备测算报表',
+  '执行年度库存盘点盈亏核对报表',
+  '执行年度试算平衡表核对程序',
+] as const;
+
+export function getDefaultExecutorScript(
+  task: Pick<ClosingTask, 'id' | 'parentId' | 'title' | 'checkTools' | 'operationMode'>
+): string {
+  const mode = formatTaskMode(task.operationMode);
+  if (mode !== '自动') return '';
+
+  const id = task.id;
+  const pid = task.parentId ?? '';
+  const title = task.title ?? '';
+  const tools = task.checkTools ?? '';
+
+  if (
+    id === 'T-17' ||
+    pid === 'T-17' ||
+    tools.includes('科目余额查询报表')
+  ) {
+    return '执行科目余额查询报表';
+  }
+  if (
+    id === 'T-18' ||
+    pid === 'T-18' ||
+    id === 'Q-13' ||
+    pid === 'Q-13' ||
+    tools.includes('明细账明细查询报表')
+  ) {
+    return '执行明细账明细查询报表';
+  }
+  if (
+    id === 'T-19' ||
+    pid === 'T-19' ||
+    tools.includes('凭证明细查询报表')
+  ) {
+    return '执行凭证明细查询报表';
+  }
+  if (
+    id === 'T-20' ||
+    pid === 'T-20' ||
+    id === 'Q-14' ||
+    pid === 'Q-14' ||
+    id === 'Y-16' ||
+    pid === 'Y-16' ||
+    title.includes('SBL期间关闭')
+  ) {
+    return '执行SBL月结关闭程序';
+  }
+  if (
+    id === 'T-06' ||
+    pid === 'T-06' ||
+    id === 'Q-05' ||
+    pid === 'Q-05' ||
+    id === 'Y-06' ||
+    pid === 'Y-06' ||
+    title.includes('DCM期间打开')
+  ) {
+    return '执行DCM期间开启检查程序';
+  }
+  if (id === 'T-07' || pid === 'T-07') {
+    return '执行库存账进销存一致性检查报表';
+  }
+  if (id === 'T-08' || pid === 'T-08') {
+    return '执行库存账负库存及成本差异检查报表';
+  }
+  if (
+    id === 'T-11' ||
+    pid === 'T-11' ||
+    id === 'Q-10' ||
+    pid === 'Q-10' ||
+    id === 'Y-11' ||
+    pid === 'Y-11'
+  ) {
+    return '执行关联交易月末对账检查报表';
+  }
+  if (id === 'Q-06' || pid === 'Q-06') {
+    return '执行季度库存跌价准备测算报表';
+  }
+  if (id === 'Y-07' || pid === 'Y-07') {
+    return '执行年度库存盘点盈亏核对报表';
+  }
+  if (id === 'Y-15' || pid === 'Y-15') {
+    return '执行年度试算平衡表核对程序';
+  }
+  return TASK_EXECUTOR_SCRIPTS[0];
+}
 
 function createBase20Tasks(): ClosingTask[] {
   return [
@@ -294,7 +392,7 @@ function createBase20Tasks(): ClosingTask[] {
       estimatedDuration: '/',
       checkTools: '/',
       requiresLeadCheck: 'Y',
-      operationMode: '自动/手动',
+      operationMode: '手工',
       hardControl: 'N/A',
       sopCode: 'DCM001',
       sopName: 'DCM001 单据中心期间管理SOP',
@@ -693,7 +791,7 @@ function createBase20Tasks(): ClosingTask[] {
       estimatedDuration: '0.5h',
       checkTools: '查看报表：科目余额查询报表',
       requiresLeadCheck: 'Y',
-      operationMode: '手工',
+      operationMode: '半自动',
       hardControl: 'N',
       sopCode: 'SBL004',
       sopName: 'SBL004 明细账月末关账SOP手册',
@@ -708,7 +806,6 @@ function createBase20Tasks(): ClosingTask[] {
       remark: '',
       subChecks: [
         { id: 'sc-17-1', label: '运行“科目余额查询报表”检查销项税/进项税转出科目', checked: false },
-        { id: 'sc-17-2', label: '确认期末科目余额为0', checked: false },
       ],
       history: [],
     },
@@ -729,7 +826,7 @@ function createBase20Tasks(): ClosingTask[] {
       estimatedDuration: '1h',
       checkTools: '查看报表：明细账明细查询报表',
       requiresLeadCheck: 'N',
-      operationMode: '1. 系统自动出具报表；负责团队跟进差异项闭环 2. 月结期间：点击“期间关闭”，系统自动检查',
+      operationMode: '自动',
       hardControl: 'Y',
       sopCode: 'SBL004',
       sopName: 'SBL004 明细账月末关账SOP手册',
@@ -764,7 +861,7 @@ function createBase20Tasks(): ClosingTask[] {
       estimatedDuration: '1h',
       checkTools: '查看报表：凭证明细查询报表',
       requiresLeadCheck: 'N',
-      operationMode: '1. 系统自动出具报表；负责团队跟进差异项闭环 2. 月结期间：点击“期间关闭”，系统自动检查',
+      operationMode: '自动',
       hardControl: 'Y',
       sopCode: 'SBL004',
       sopName: 'SBL004 明细账月末关账SOP手册',
@@ -983,7 +1080,7 @@ function createSamsTasks(): ClosingTask[] {
       estimatedDuration: '/',
       checkTools: '/',
       requiresLeadCheck: 'Y',
-      operationMode: '自动',
+      operationMode: '手工',
       hardControl: 'N/A',
       sopCode: 'DCM001',
       sopName: 'DCM001 单据中心期间管理SOP',
@@ -1520,7 +1617,7 @@ function createHyperTasks(): ClosingTask[] {
       estimatedDuration: '/',
       checkTools: '/',
       requiresLeadCheck: 'Y',
-      operationMode: '自动',
+      operationMode: '手工',
       hardControl: 'N/A',
       sopCode: 'DCM001',
       sopName: 'DCM001 单据中心期间管理SOP',
@@ -1901,6 +1998,7 @@ function seedActiveFormatTasks(
   formatLabel: string
 ): ClosingTask[] {
   const applyCompleted = (
+    t: ClosingTask,
     idx: number,
     opName: string,
     opRole: string,
@@ -1908,8 +2006,6 @@ function seedActiveFormatTasks(
     endTime: string,
     remark: string
   ) => {
-    const t = baseTasks[idx];
-    if (!t) return;
     t.status = TaskStatus.COMPLETED;
     t.startedBy = opName;
     t.startedAt = startTime;
@@ -1936,24 +2032,44 @@ function seedActiveFormatTasks(
         note: remark,
       },
     ];
+    void idx;
   };
 
-  applyCompleted(
-    0,
-    'Ada Dai',
-    'GBS-System Maintenance',
-    '2026-12-04 09:32:10',
-    '2026-12-04 09:44:52',
-    `2026-12 ${formatLabel} SBL会计期间已顺利开启。`
-  );
-  applyCompleted(
-    1,
-    'Ada Dai',
-    'GBS-System Maintenance',
-    '2026-12-04 10:15:04',
-    '2026-12-04 10:28:39',
-    `${formatLabel} AR会计期间已手动打开。`
-  );
+  const completedLimit = baseTasks.length >= 15 ? 14 : 2;
+  baseTasks.slice(0, completedLimit).forEach((t, idx) => {
+    const matchedOp =
+      OPERATORS.find(
+        (op) => t.wmOwner === op.name || t.wmOwner.includes(op.name)
+      ) ?? OPERATORS[1];
+    const day =
+      t.phase === 'D-1'
+        ? '2026-12-31'
+        : t.phase === 'D1'
+        ? '2027-01-01'
+        : '2027-01-04';
+    const [hh, mm] = t.cutoffTime.split(':').map(Number);
+    const execHour = String(Math.max(8, hh - (idx % 2 === 0 ? 0 : 1))).padStart(
+      2,
+      '0'
+    );
+    const execMin = String((mm + 42 - idx) % 60).padStart(2, '0');
+    const startMin = String(Math.max(0, Number(execMin) - 14)).padStart(
+      2,
+      '0'
+    );
+    const startTs = `${day} ${execHour}:${startMin}:12`;
+    const endTs = `${day} ${execHour}:${execMin}:48`;
+
+    applyCompleted(
+      t,
+      idx,
+      matchedOp.name,
+      matchedOp.role,
+      startTs,
+      endTs,
+      `2026-12 ${formatLabel} ${t.title} 已完成。`
+    );
+  });
 
   return baseTasks;
 }
@@ -2035,30 +2151,136 @@ const CHILD_OWNER_OVERRIDES: Record<string, string> = {
   'sc-8-4': 'Sakina Wu',
 };
 
-function expandSubChecksToChildTasks(parentTasks: ClosingTask[]): ClosingTask[] {
+export function getSemiAutoReportResult(
+  task: Pick<
+    ClosingTask,
+    'id' | 'parentId' | 'title' | 'checkTools' | 'executorScript'
+  >
+): string {
+  const id = task.id;
+  const pid = task.parentId;
+  const title = task.title ?? '';
+  const tools = task.checkTools ?? '';
+  const script = task.executorScript ?? '';
+
+  if (
+    script === '执行科目余额查询报表' ||
+    id === 'T-17' ||
+    id === 'sc-17-1' ||
+    pid === 'T-17' ||
+    title.includes('销项税/进项税转出') ||
+    tools.includes('科目余额查询报表')
+  ) {
+    return '余额：0.00 元';
+  }
+  if (script === '执行明细账明细查询报表') {
+    return '未生成凭证记录：0 条';
+  }
+  if (script === '执行凭证明细查询报表') {
+    return '未过账凭证：0 条';
+  }
+  if (script === '执行SBL月结关闭程序') {
+    return 'SBL期间状态：可关闭';
+  }
+  if (
+    script === '执行DCM期间开启检查程序' ||
+    id === 'T-06' ||
+    id === 'sc-6-1' ||
+    pid === 'T-06'
+  ) {
+    return '报表期间状态：已开启';
+  }
+  if (
+    script === '执行库存账进销存一致性检查报表' ||
+    id === 'T-07' ||
+    id === 'sc-7-1' ||
+    pid === 'T-07'
+  ) {
+    return '库存差异余额：0.00 元';
+  }
+  if (
+    script === '执行库存账负库存及成本差异检查报表' ||
+    id === 'T-08' ||
+    id === 'sc-8-1' ||
+    pid === 'T-08'
+  ) {
+    return '负库存余额：0.00 元';
+  }
+  if (
+    script === '执行关联交易月末对账检查报表' ||
+    id === 'T-11' ||
+    id === 'sc-11-1' ||
+    pid === 'T-11'
+  ) {
+    return '对账差异余额：0.00 元';
+  }
+  return '报表余额：0.00 元';
+}
+
+export function getSemiAutoReportUrl(
+  task: Pick<ClosingTask, 'id' | 'taskCode' | 'module'>,
+  periodId: string
+): string {
+  const cleanPeriod = periodId.replace(/[^0-9a-zA-Z-]/g, '') || '2026-12';
+  const rawCode = (task.taskCode || task.id).replace(/[^0-9a-zA-Z_-]/g, '');
+  const mod = (task.module || 'FIP').toLowerCase();
+  return `https://fip-bi.internal/reports/${cleanPeriod}/${mod}/${rawCode}`;
+}
+
+function expandSubChecksToChildTasks(
+  parentTasks: ClosingTask[],
+  periodId: string
+): ClosingTask[] {
   const result: ClosingTask[] = [];
   for (const parent of parentTasks) {
-    const parentIsAuto = (parent.operationMode ?? '').includes('自动');
+    const parentMode = formatTaskMode(parent.operationMode);
+    const parentIsAuto = parentMode === '自动';
+    const parentIsSemiAuto = parentMode === '半自动';
     const defaultAutoStatus =
       parentIsAuto && parent.status === TaskStatus.COMPLETED
         ? parent.autoStatus ?? '正常'
+        : null;
+    const defaultReportResult =
+      parentIsSemiAuto && parent.status === TaskStatus.COMPLETED
+        ? parent.reportResult ?? getSemiAutoReportResult(parent)
         : null;
 
     const cleanParent: ClosingTask = {
       ...parent,
       parentId: null,
       autoStatus: defaultAutoStatus,
+      reportResult: defaultReportResult,
+      reportUrl:
+        parentIsSemiAuto && parent.status === TaskStatus.COMPLETED
+          ? parent.reportUrl ?? getSemiAutoReportUrl(parent, periodId)
+          : null,
       subChecks: [],
     };
     result.push(cleanParent);
 
     const rawChildren = parent.subChecks ?? [];
-    const children = parentIsAuto ? rawChildren.slice(0, 1) : rawChildren;
+    const children = parentMode !== '手工' ? rawChildren.slice(0, 1) : rawChildren;
     children.forEach((sc, idx) => {
       const isDone =
         parent.status === TaskStatus.COMPLETED ? true : sc.checked;
       const childAutoStatus =
         parentIsAuto && isDone ? parent.autoStatus ?? '正常' : null;
+      const childReportResult =
+        parentIsSemiAuto && isDone
+          ? parent.reportResult ?? getSemiAutoReportResult(parent)
+          : null;
+      const childReportUrl =
+        parentIsSemiAuto && isDone
+          ? parent.reportUrl ??
+            getSemiAutoReportUrl(
+              {
+                id: sc.id,
+                taskCode: sc.id,
+                module: parent.module,
+              },
+              periodId
+            )
+          : null;
       result.push({
         id: sc.id,
         parentId: parent.id,
@@ -2079,6 +2301,8 @@ function expandSubChecksToChildTasks(parentTasks: ClosingTask[]): ClosingTask[] 
         requiresLeadCheck: parent.requiresLeadCheck,
         operationMode: parent.operationMode,
         autoStatus: childAutoStatus,
+        reportResult: childReportResult,
+        reportUrl: childReportUrl,
         hardControl: parent.hardControl,
         wmTeam: parent.wmTeam,
         wmOwner: CHILD_OWNER_OVERRIDES[sc.id] ?? parent.wmOwner,
@@ -2096,12 +2320,25 @@ function expandSubChecksToChildTasks(parentTasks: ClosingTask[]): ClosingTask[] 
   }
 
   const defaultCodes = computeDefaultTaskCodeMap(result);
-  return result.map((t) => ({
-    ...t,
-    taskCode: t.taskCode ?? defaultCodes.get(t.id) ?? '',
-    businessFormat: t.businessFormat ?? 'ALL',
-    wmOwner: normalizeClosingRole(t.wmOwner),
-  }));
+  return result.map((t) => {
+    const resolvedCode = t.taskCode ?? defaultCodes.get(t.id) ?? '';
+    const isSemiAutoDone =
+      formatTaskMode(t.operationMode) === '半自动' &&
+      t.status === TaskStatus.COMPLETED;
+    return {
+      ...t,
+      taskCode: resolvedCode,
+      businessFormat: t.businessFormat ?? 'ALL',
+      executorScript: t.executorScript ?? getDefaultExecutorScript(t),
+      wmOwner: normalizeClosingRole(t.wmOwner),
+      reportUrl: isSemiAutoDone
+        ? getSemiAutoReportUrl(
+            { id: t.id, taskCode: resolvedCode, module: t.module },
+            periodId
+          )
+        : t.reportUrl ?? null,
+    };
+  });
 }
 
 export function createInitialFormatTasks(
@@ -2118,7 +2355,7 @@ export function createInitialFormatTasks(
     periodId === '2026-11'
       ? seedArchivedFormatTasks(raw)
       : seedActiveFormatTasks(raw, formatLabel);
-  return expandSubChecksToChildTasks(seeded);
+  return expandSubChecksToChildTasks(seeded, periodId);
 }
 
 function buildActiveDecember2026Period(): ClosingPeriodData {

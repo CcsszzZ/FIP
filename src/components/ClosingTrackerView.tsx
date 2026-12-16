@@ -10,25 +10,26 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ChevronRight,
+  ChevronsUpDown,
+  ChevronsDownUp,
   Calendar,
   Loader2,
   RotateCw,
   Check,
   Plus,
   X,
+  ExternalLink,
 } from 'lucide-react';
 import {
   AutoTaskHealthStatus,
   BusinessFormatId,
   ClosingDateMapping,
-  ClosingEntityFormat,
   ClosingPeriodData,
   ClosingTask,
   FipModule,
   TaskStatus,
 } from '../types/closing';
-import { UserAvatar } from './UserAvatar';
-import { BUSINESS_FORMATS, ENTITY_FORMAT_OPTIONS } from '../data/closingTasks';
+import { BUSINESS_FORMATS } from '../data/closingTasks';
 import {
   addMonths,
   formatPeriodLabel,
@@ -50,11 +51,16 @@ interface ClosingTrackerViewProps {
   compactMode: boolean;
   onSelectModuleFilter: (mod: FipModule | 'ALL') => void;
   onOpenTask: (taskId: string) => void;
+  onViewReport: (taskId: string) => void;
   onQuickStart: (taskId: string) => void;
+  onQuickExecute: (taskId: string) => void;
   onQuickComplete: (taskId: string) => void;
   onUpdateAutoStatus: (taskId: string, autoStatus: AutoTaskHealthStatus) => void;
   runningAutoTaskIds: Record<string, boolean>;
   templateCountsByFormat: Record<BusinessFormatId, number>;
+  hasUnpublishedConfig?: boolean;
+  unpublishedFormatLabels?: string[];
+  onRefreshTable: () => void;
   onSyncConfigTemplate: () => void;
   onCreatePeriod: (
     periodId: string,
@@ -72,36 +78,35 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
   compactMode,
   onSelectModuleFilter,
   onOpenTask,
+  onViewReport,
   onQuickStart,
+  onQuickExecute,
   onQuickComplete,
   onUpdateAutoStatus,
   runningAutoTaskIds,
   templateCountsByFormat,
+  hasUnpublishedConfig = false,
+  unpublishedFormatLabels = [],
+  onRefreshTable,
   onSyncConfigTemplate,
   onCreatePeriod,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [dateFilter, setDateFilter] = useState<string>('ALL');
-  const [businessFormatFilter, setBusinessFormatFilter] = useState<
-    ClosingEntityFormat | ''
-  >('');
   const [statusFilter, setStatusFilter] = useState<TaskStatus | 'BLOCKED' | 'ALL'>('ALL');
-  const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({
-    'T-07': true,
-  });
+  const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
   const [periodDropdownOpen, setPeriodDropdownOpen] = useState(false);
   const periodDropdownRef = useRef<HTMLDivElement>(null);
   const [showCreatePeriodModal, setShowCreatePeriodModal] = useState(false);
   const [newPeriodId, setNewPeriodId] = useState('');
   const [newTemplateFormat, setNewTemplateFormat] =
-    useState<BusinessFormatId>('SAMS');
+    useState<BusinessFormatId>('COMMUNITY_STORE');
   const [newDateMapping, setNewDateMapping] = useState<ClosingDateMapping>(() =>
     getDefaultDateMappingForPeriod('2027-01')
   );
 
   const rawMonthId = getCurrentMonthId();
   const currentMonthId = rawMonthId > '2026-12' ? rawMonthId : '2026-12';
-  const minFutureMonthId = addMonths(currentMonthId, 1);
   const isHistoricalPeriod =
     period.isArchived || period.periodId < currentMonthId;
   const isFuturePeriod = !period.isArchived && period.periodId > currentMonthId;
@@ -128,23 +133,9 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
       }));
   }, [currentMonthId, periods, period.periodId]);
 
-  const getSuggestedNextPeriodId = () => {
-    const existing = new Set(periods.map((p) => p.periodId));
-    let candidate = minFutureMonthId;
-    for (let i = 0; i < 36; i += 1) {
-      if (!existing.has(candidate)) {
-        return candidate;
-      }
-      candidate = addMonths(candidate, 1);
-    }
-    return minFutureMonthId;
-  };
-
   const handleCreateChecklistClick = () => {
-    if (!isFuturePeriod) return;
-    const targetId = isChecklistEmpty
-      ? period.periodId
-      : getSuggestedNextPeriodId();
+    if (!isFuturePeriod || !isChecklistEmpty || hasUnpublishedConfig) return;
+    const targetId = period.periodId;
     setNewPeriodId(targetId);
     setNewTemplateFormat(getTemplateFormatForPeriod(targetId));
     setNewDateMapping(getDefaultDateMappingForPeriod(targetId));
@@ -152,15 +143,21 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
   };
 
   const periodAlreadyExists = periods.some((p) => p.periodId === newPeriodId);
+  const allowedTemplateFormat = getTemplateFormatForPeriod(newPeriodId);
 
   const handleSubmitCreatePeriod = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPeriodId || periodAlreadyExists || newPeriodId <= currentMonthId) {
       return;
     }
-    onCreatePeriod(newPeriodId, newDateMapping, newTemplateFormat);
+    onCreatePeriod(newPeriodId, newDateMapping, allowedTemplateFormat);
+    setExpandedTaskIds({});
     setShowCreatePeriodModal(false);
   };
+
+  useEffect(() => {
+    setExpandedTaskIds({});
+  }, [period.periodId]);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -246,9 +243,21 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
     return out;
   };
 
+  const getEffectiveDependencyIds = (task: ClosingTask): string[] => {
+    const ids = new Set<string>(task.dependencyIds);
+    if (task.parentId) {
+      const parent = taskMap.get(task.parentId);
+      if (parent) {
+        parent.dependencyIds.forEach((id) => ids.add(id));
+      }
+    }
+    ids.delete(task.id);
+    return Array.from(ids);
+  };
+
   const isTaskBlocked = (task: ClosingTask): boolean => {
     if (task.status !== TaskStatus.PENDING) return false;
-    return task.dependencyIds.some(
+    return getEffectiveDependencyIds(task).some(
       (depId) => taskMap.get(depId)?.status !== TaskStatus.COMPLETED
     );
   };
@@ -299,16 +308,6 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
         if (!selfMatch && !childMatch) return false;
       }
 
-      if (businessFormatFilter !== '') {
-        const normalizeFmt = (fmt?: ClosingEntityFormat) =>
-          !fmt || (fmt as string) === '全部' ? 'ALL' : fmt;
-        const selfMatch = normalizeFmt(t.businessFormat) === businessFormatFilter;
-        const childMatch = children.some(
-          (c) => normalizeFmt(c.businessFormat) === businessFormatFilter
-        );
-        if (!selfMatch && !childMatch) return false;
-      }
-
       if (statusFilter === 'BLOCKED') {
         if (!isTaskBlocked(t)) return false;
       } else if (statusFilter !== 'ALL') {
@@ -327,13 +326,37 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
     childrenByParent,
     dateFilter,
     selectedModuleFilter,
-    businessFormatFilter,
     statusFilter,
     searchQuery,
     taskMap,
     taskCodeMap,
     period.dateMapping,
   ]);
+
+  const expandableParentIds = useMemo(
+    () =>
+      filteredParentTasks
+        .filter((t) => (childrenByParent.get(t.id)?.length ?? 0) > 0)
+        .map((t) => t.id),
+    [filteredParentTasks, childrenByParent]
+  );
+
+  const allExpanded =
+    expandableParentIds.length > 0 &&
+    expandableParentIds.every((id) => Boolean(expandedTaskIds[id]));
+
+  const handleToggleExpandAll = () => {
+    if (expandableParentIds.length === 0) return;
+    if (allExpanded) {
+      setExpandedTaskIds({});
+    } else {
+      const next: Record<string, boolean> = {};
+      expandableParentIds.forEach((id) => {
+        next[id] = true;
+      });
+      setExpandedTaskIds(next);
+    }
+  };
 
   const getDependencyList = (task: ClosingTask): ClosingTask[] =>
     task.dependencyIds
@@ -456,26 +479,60 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
   };
 
   const renderAutoStatusCell = (task: ClosingTask) => {
-    if (formatTaskMode(task.operationMode) === '手工') {
+    const taskMode = formatTaskMode(task.operationMode);
+    if (taskMode === '手工') {
       return null;
     }
 
-    if (runningAutoTaskIds[task.id]) {
+    const childList = childrenByParent.get(task.id) ?? [];
+    const hasChildren = childList.length > 0;
+    const isSelfOrChildRunning =
+      Boolean(runningAutoTaskIds[task.id]) ||
+      childList.some((c) => Boolean(runningAutoTaskIds[c.id]));
+
+    if (isSelfOrChildRunning) {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[3px] border border-[#7DD3FC] bg-[#E0F2FE] text-[12px] font-semibold text-[#0369A1] whitespace-nowrap">
           <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-          <span>检查中</span>
+          <span>{taskMode === '半自动' ? '读取报表中' : '检查中'}</span>
         </span>
       );
     }
 
-    const hasChildren = (childrenByParent.get(task.id)?.length ?? 0) > 0;
-    const isChildTask = Boolean(task.parentId);
+    if (taskMode === '半自动') {
+      if (task.reportUrl) {
+        return (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onViewReport(task.id);
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[3px] border border-[#BAE6FD] bg-[#F0F9FF] hover:bg-[#E0F2FE] text-[12px] font-mono text-[#0284C7] hover:underline cursor-pointer max-w-[210px]"
+            title={`点击查看报表结果：${task.reportUrl}`}
+          >
+            <ExternalLink className="w-3 h-3 shrink-0" />
+            <span className="truncate">{task.reportUrl}</span>
+          </button>
+        );
+      }
+      if (task.status === TaskStatus.IN_PROGRESS) {
+        return <span className="text-slate-400">—</span>;
+      }
+      return (
+        <span
+          className="inline-flex items-center px-2.5 py-0.5 rounded-[3px] border border-slate-200 bg-slate-50 text-[12px] font-medium text-slate-400 whitespace-nowrap"
+          title="点击“开始”通知报表负责人运行报表并开启接口"
+        >
+          待执行
+        </span>
+      );
+    }
+
     const isReadOnlyBadge =
       period.isArchived ||
       task.status === TaskStatus.COMPLETED ||
-      hasChildren ||
-      isChildTask;
+      hasChildren;
 
     if (task.autoStatus === '异常') {
       if (isReadOnlyBadge) {
@@ -503,7 +560,7 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
     }
 
     if (hasChildren) {
-      if (task.status === TaskStatus.COMPLETED) {
+      if (task.autoStatus === '正常' || task.status === TaskStatus.COMPLETED) {
         return (
           <span className="inline-flex items-center px-2.5 py-0.5 rounded-[3px] border border-[#A7F3D0] bg-[#ECFDF5] text-[12px] font-semibold text-[#15803D] whitespace-nowrap">
             正常
@@ -513,7 +570,7 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
       return (
         <span
           className="inline-flex items-center px-2.5 py-0.5 rounded-[3px] border border-slate-200 bg-slate-50 text-[12px] font-medium text-slate-400 whitespace-nowrap"
-          title="子项全部完成后显示正常"
+          title="子项检查完成后同步状态"
         >
           待执行
         </span>
@@ -548,7 +605,7 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
     return (
       <span
         className="inline-flex items-center px-2.5 py-0.5 rounded-[3px] border border-slate-200 bg-slate-50 text-[12px] font-medium text-slate-400 whitespace-nowrap"
-        title="点击“开始”运行脚本检查"
+        title="点击“开始”记录开始后，点击“执行”运行后台脚本"
       >
         待执行
       </span>
@@ -559,18 +616,34 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
     const hasChildren = (childrenByParent.get(task.id)?.length ?? 0) > 0;
     const isCompleted = task.status === TaskStatus.COMPLETED;
     const showExecutionButtons = !hasChildren && !isCompleted;
-    const isAuto = formatTaskMode(task.operationMode) === '自动';
+    const taskMode = formatTaskMode(task.operationMode);
+    const isAuto = taskMode === '自动';
+    const isSemiAuto = taskMode === '半自动';
     const isRunning = Boolean(runningAutoTaskIds[task.id]);
     const isAbnormal = isAuto && task.autoStatus === '异常';
 
-    const canStart = showExecutionButtons && !period.isArchived && !isRunning;
+    const canStart =
+      showExecutionButtons &&
+      !period.isArchived &&
+      !isRunning &&
+      task.status === TaskStatus.PENDING;
+
+    const canExecute =
+      isAuto &&
+      showExecutionButtons &&
+      !period.isArchived &&
+      !isRunning &&
+      task.status === TaskStatus.IN_PROGRESS;
 
     const canComplete =
       showExecutionButtons &&
       !period.isArchived &&
       !isRunning &&
-      (!isAuto ||
-        (task.status === TaskStatus.IN_PROGRESS && task.autoStatus === '正常'));
+      (isAuto
+        ? task.status === TaskStatus.IN_PROGRESS && task.autoStatus === '正常'
+        : isSemiAuto
+        ? task.status === TaskStatus.IN_PROGRESS && Boolean(task.reportUrl)
+        : true);
 
     const sizeCls = 'h-7 px-2 text-[11px]';
     const completeSizeCls = 'h-7 px-2.5 text-[11px]';
@@ -584,43 +657,72 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
               disabled={!canStart}
               onClick={() => onQuickStart(task.id)}
               className={`${sizeCls} border rounded-[2px] font-medium inline-flex items-center gap-1 transition-colors ${
-                isRunning
-                  ? 'border-[#7DD3FC] bg-[#E0F2FE] text-[#0369A1] cursor-not-allowed'
-                  : canStart
-                  ? isAbnormal
-                    ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 cursor-pointer'
-                    : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer'
+                canStart
+                  ? 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer'
                   : 'border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed'
               }`}
               title={
-                isRunning
-                  ? '脚本检查运行中'
-                  : period.isArchived
+                period.isArchived
                   ? '已归档期间不可操作'
-                  : isAbnormal
-                  ? '核对异常后点击开始再次运行脚本检查'
-                  : task.status === TaskStatus.IN_PROGRESS
-                  ? isAuto
-                    ? '可再次点击开始重新运行脚本检查'
-                    : '可再次点击开始重新触发执行'
+                  : task.status !== TaskStatus.PENDING
+                  ? isSemiAuto
+                    ? '半自动事项的“开始”按钮只可触发一次'
+                    : '已记录任务开始'
                   : isAuto
-                  ? '点击开始运行系统脚本检查'
+                  ? '点击开始记录任务开始时间'
+                  : isSemiAuto
+                  ? '点击开始通知报表负责人并开启接口（仅可触发一次）'
                   : '以当前账号开始处理'
               }
             >
-              {isRunning ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : isAbnormal && canStart ? (
-                <RotateCw className="w-3 h-3 text-amber-600" />
-              ) : (
-                <Play
-                  className={`w-3 h-3 ${
-                    canStart ? 'text-[#0095C8]' : 'text-slate-300'
-                  }`}
-                />
-              )}
-              <span>{isRunning ? '检查中' : '开始'}</span>
+              <Play
+                className={`w-3 h-3 ${
+                  canStart ? 'text-[#0095C8]' : 'text-slate-300'
+                }`}
+              />
+              <span>开始</span>
             </button>
+
+            {isAuto && (
+              <button
+                type="button"
+                disabled={!canExecute}
+                onClick={() => onQuickExecute(task.id)}
+                className={`${sizeCls} border rounded-[2px] font-medium inline-flex items-center gap-1 transition-colors ${
+                  isRunning
+                    ? 'border-[#7DD3FC] bg-[#E0F2FE] text-[#0369A1] cursor-not-allowed'
+                    : canExecute
+                    ? isAbnormal
+                      ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 cursor-pointer'
+                      : 'border-[#7DD3FC] bg-[#F0F9FF] hover:bg-[#E0F2FE] text-[#0369A1] cursor-pointer'
+                    : 'border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed'
+                }`}
+                title={
+                  isRunning
+                    ? '脚本正在执行中'
+                    : period.isArchived
+                    ? '已归档期间不可操作'
+                    : task.status !== TaskStatus.IN_PROGRESS
+                    ? '请先点击“开始”记录任务开始'
+                    : isAbnormal
+                    ? '人工线下排查后可再次点击“执行”重新运行脚本'
+                    : '点击执行后台脚本（可多次触发）'
+                }
+              >
+                {isRunning ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : isAbnormal && canExecute ? (
+                  <RotateCw className="w-3 h-3 text-amber-600" />
+                ) : (
+                  <Play
+                    className={`w-3 h-3 ${
+                      canExecute ? 'text-[#0284C7]' : 'text-slate-300'
+                    }`}
+                  />
+                )}
+                <span>{isRunning ? '执行中' : '执行'}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -635,9 +737,11 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
                 canComplete
                   ? '立即登记当前账号完成此任务'
                   : isAuto && task.autoStatus === '异常'
-                  ? '当前状态异常，请先核对后点击“开始”再次运行检查'
-                  : isAuto && task.status === TaskStatus.PENDING
-                  ? '请先点击“开始”运行脚本检查'
+                  ? '当前状态异常，请先人工排查后点击“执行”再次运行脚本'
+                  : isAuto
+                  ? '请先点击“开始”并点击“执行”确认正常后再完成'
+                  : isSemiAuto
+                  ? '请先点击“开始”并刷新获取报表URL查看结果后再完成'
                   : '已完成或已归档'
               }
             >
@@ -672,9 +776,9 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
   const rowPadding = compactMode ? 'py-2' : 'py-3';
 
   return (
-    <div className="space-y-4">
+    <div className="flex-1 min-h-0 flex flex-col gap-4">
       {/* Top Overview Panel */}
-      <section className="bg-white border border-slate-200 rounded-[4px]">
+      <section className="bg-white border border-slate-200 rounded-[4px] shrink-0">
         <div className="p-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-100">
             <h1 className="text-[18px] font-semibold text-slate-900">
@@ -720,20 +824,42 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
               {!isHistoricalPeriod && !isChecklistEmpty && (
                 <button
                   type="button"
-                  onClick={onSyncConfigTemplate}
-                  className="h-8 px-3 border border-slate-300 bg-white hover:bg-slate-50 text-slate-600 rounded-[3px] text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                  title="同步配置模版的事项内容并刷新工作台操作记录"
+                  disabled={hasUnpublishedConfig}
+                  onClick={() => {
+                    setExpandedTaskIds({});
+                    onSyncConfigTemplate();
+                  }}
+                  className={`h-8 px-3 border rounded-[3px] text-[12px] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    hasUnpublishedConfig
+                      ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                      : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-600 cursor-pointer'
+                  }`}
+                  title={
+                    hasUnpublishedConfig
+                      ? '配置表存在未发布的修改，请先发布后再同步配置模版'
+                      : '同步配置模版的事项内容并刷新工作台操作记录'
+                  }
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>同步配置模版</span>
                 </button>
               )}
 
-              {isFuturePeriod && (
+              {isFuturePeriod && isChecklistEmpty && (
                 <button
                   type="button"
+                  disabled={hasUnpublishedConfig}
                   onClick={handleCreateChecklistClick}
-                  className="h-8 px-3.5 bg-[#0095C8] hover:bg-[#007CA8] text-white rounded-[3px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  className={`h-8 px-3.5 rounded-[3px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    hasUnpublishedConfig
+                      ? 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                      : 'bg-[#0095C8] hover:bg-[#007CA8] text-white cursor-pointer'
+                  }`}
+                  title={
+                    hasUnpublishedConfig
+                      ? '配置表存在未发布的修改，请先发布后再新增月结事项清单'
+                      : '从已发布的配置模版导入月结事项清单'
+                  }
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>新增月结事项清单</span>
@@ -741,6 +867,16 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
               )}
             </div>
           </div>
+
+          {hasUnpublishedConfig && (
+            <div className="mt-3 px-3.5 py-2 rounded-[3px] border border-amber-200 bg-amber-50 flex items-center gap-2 text-[12px] text-amber-800">
+              <AlertCircle className="w-4 h-4 text-[#D97706] shrink-0" />
+              <span>
+                「{unpublishedFormatLabels.join('、')}
+                」配置表当前处于编辑中尚未发布，暂无法进行「同步配置模版」与「新增月结事项清单」，请先前往配置表点击「发布」。
+              </span>
+            </div>
+          )}
 
           {/* 2-Column Metric Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-4">
@@ -798,8 +934,8 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
       </section>
 
       {/* Filter Toolbar & Task Table */}
-      <section className="bg-white border border-slate-200 rounded-[4px]">
-        <div className="px-4 py-3 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <section className="bg-white border border-slate-200 rounded-[4px] flex-1 min-h-[360px] flex flex-col overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 shrink-0">
           {/* Date, Module & Status Filter */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -835,24 +971,6 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
               </select>
 
               <select
-                aria-label="按业态筛选"
-                value={businessFormatFilter}
-                onChange={(e) =>
-                  setBusinessFormatFilter(
-                    e.target.value as ClosingEntityFormat | ''
-                  )
-                }
-                className="h-8 px-2.5 text-[12px] bg-white border border-slate-200 rounded-[3px] text-slate-700 focus:outline-none focus:border-[#0095C8]"
-              >
-                <option value="">全部业态</option>
-                {ENTITY_FORMAT_OPTIONS.map((fmt) => (
-                  <option key={fmt} value={fmt}>
-                    {fmt}
-                  </option>
-                ))}
-              </select>
-
-              <select
                 aria-label="按执行状态筛选"
                 value={statusFilter}
                 onChange={(e) =>
@@ -871,8 +989,8 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
             </div>
           </div>
 
-          {/* Search */}
-          <div className="flex items-center gap-2.5">
+          {/* Search & Refresh */}
+          <div className="flex items-center gap-2">
             <div className="relative flex-1 sm:w-64">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
@@ -883,37 +1001,64 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
                 className="w-full h-8 pl-8 pr-3 text-[12px] bg-white border border-slate-200 rounded-[3px] focus:outline-none focus:border-[#0095C8]"
               />
             </div>
+            <button
+              type="button"
+              onClick={onRefreshTable}
+              className="h-8 px-3 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-[3px] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="刷新当前表中最新状态"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-[#0095C8]" />
+              <span>刷新</span>
+            </button>
           </div>
         </div>
 
         {/* High-Density Enterprise Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[1780px]">
-            <thead>
-              <tr className="bg-[#F8FAFC] border-b border-slate-200 text-[12px] font-semibold text-slate-600 text-center whitespace-nowrap">
-                <th className="py-2.5 px-3 min-w-[56px] text-center whitespace-nowrap">序号</th>
-                <th className="py-2.5 px-3 w-24 text-center whitespace-nowrap">任务编码</th>
-                <th className="py-2.5 px-3 w-28 text-center whitespace-nowrap">月结日期</th>
-                <th className="py-2.5 px-3 w-20 text-center whitespace-nowrap">截止时间</th>
-                <th className="py-2.5 px-3 min-w-[60px] text-center whitespace-nowrap">模块</th>
-                <th className="py-2.5 px-3 w-32 text-center whitespace-nowrap">业态</th>
-                <th className="py-2.5 px-3 min-w-[230px] text-center whitespace-nowrap">月结事项</th>
-                <th className="py-2.5 px-3 w-20 text-center whitespace-nowrap">任务方式</th>
-                <th className="py-2.5 px-3 w-24 text-center whitespace-nowrap">状态</th>
-                <th className="py-2.5 px-3 w-28 text-center whitespace-nowrap">前置任务状态</th>
-                <th className="py-2.5 px-3 w-28 text-center whitespace-nowrap">前置任务项</th>
-                <th className="py-2.5 px-3 min-w-[180px] text-center whitespace-nowrap">前置任务项名称</th>
-                <th className="py-2.5 px-3 w-28 text-center whitespace-nowrap">执行状态</th>
-                <th className="py-2.5 px-3 w-32 text-center whitespace-nowrap">执行人</th>
-                <th className="py-2.5 px-3 w-40 text-center whitespace-nowrap">开始时间</th>
-                <th className="py-2.5 px-3 w-40 text-center whitespace-nowrap">执行时间</th>
-                <th className="py-2.5 px-3 w-48 text-center whitespace-nowrap">操作</th>
+        <div className="flex-1 min-h-0 overflow-auto">
+          <table className="w-full text-left border-collapse min-w-[1720px]">
+            <thead className="sticky top-0 z-20 bg-[#F8FAFC]">
+              <tr className="bg-[#F8FAFC] text-[12px] font-semibold text-slate-600 text-center whitespace-nowrap">
+                <th className="py-2.5 px-3 min-w-[88px] text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">
+                  <div className="inline-flex items-center justify-center gap-1">
+                    {expandableParentIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleToggleExpandAll}
+                        className="p-0.5 rounded hover:bg-slate-200/70 text-slate-500 hover:text-[#0095C8] transition-colors cursor-pointer shrink-0"
+                        aria-label={allExpanded ? '全部收起' : '全部展开'}
+                        title={allExpanded ? '全部收起' : '全部展开'}
+                      >
+                        {allExpanded ? (
+                          <ChevronsDownUp className="w-3.5 h-3.5 text-[#0095C8]" />
+                        ) : (
+                          <ChevronsUpDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
+                    <span>序号</span>
+                  </div>
+                </th>
+                <th className="py-2.5 px-3 w-24 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">任务编码</th>
+                <th className="py-2.5 px-3 w-28 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">月结日期</th>
+                <th className="py-2.5 px-3 w-20 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">截止时间</th>
+                <th className="py-2.5 px-3 min-w-[60px] text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">模块</th>
+                <th className="py-2.5 px-3 min-w-[230px] text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">月结事项</th>
+                <th className="py-2.5 px-3 w-24 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">任务执行方式</th>
+                <th className="py-2.5 px-3 min-w-[200px] text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">事项执行器</th>
+                <th className="py-2.5 px-3 w-24 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">状态</th>
+                <th className="py-2.5 px-3 w-28 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">前置任务状态</th>
+                <th className="py-2.5 px-3 w-28 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">前置任务项</th>
+                <th className="py-2.5 px-3 min-w-[180px] text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">前置任务项名称</th>
+                <th className="py-2.5 px-3 w-28 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">执行状态</th>
+                <th className="py-2.5 px-3 w-40 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">开始时间</th>
+                <th className="py-2.5 px-3 w-40 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">完成时间</th>
+                <th className="py-2.5 px-3 w-56 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-[13px]">
               {isChecklistEmpty ? (
                 <tr>
-                  <td colSpan={17} className="h-56 text-center align-middle">
+                  <td colSpan={16} className="h-56 text-center align-middle">
                     <div className="text-[13px] text-slate-500">
                       当前「{period.periodLabel}」暂无月结事项执行清单，请点击右上角「新增月结事项清单」从配置页面导入
                     </div>
@@ -922,7 +1067,7 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
               ) : filteredParentTasks.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={17}
+                    colSpan={16}
                     className="py-12 text-center text-slate-500 text-[13px]"
                   >
                     <FileSpreadsheet className="w-8 h-8 text-slate-300 mx-auto mb-2" />
@@ -932,7 +1077,6 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
                       onClick={() => {
                         setDateFilter('ALL');
                         onSelectModuleFilter('ALL');
-                        setBusinessFormatFilter('');
                         setStatusFilter('ALL');
                         setSearchQuery('');
                       }}
@@ -958,38 +1102,9 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
                         className="hover:bg-[#F0F9FF]/60 transition-colors cursor-pointer group"
                       >
                         <td
-                          className={`${rowPadding} px-3 text-center font-mono text-[12px] font-semibold text-slate-500 tabular-nums`}
+                          className={`${rowPadding} px-3 text-center font-mono text-[12px] font-semibold text-slate-500 tabular-nums whitespace-nowrap`}
                         >
-                          {String(task.seq).padStart(2, '0')}
-                        </td>
-                        <td
-                          className={`${rowPadding} px-3 font-mono text-[12px] font-semibold text-[#0095C8] tabular-nums whitespace-nowrap`}
-                        >
-                          {taskCode}
-                        </td>
-                        <td className={`${rowPadding} px-3`}>
-                          {renderDateCell(task)}
-                        </td>
-                        <td
-                          className={`${rowPadding} px-3 font-mono text-[12px] text-slate-700 tabular-nums whitespace-nowrap`}
-                        >
-                          {task.cutoffTime}
-                        </td>
-                        <td className={`${rowPadding} px-3 whitespace-nowrap`}>
-                          <span className="font-mono text-[12px] font-semibold text-slate-800">
-                            {task.module}
-                          </span>
-                        </td>
-                        <td className={`${rowPadding} px-3 text-center whitespace-nowrap`}>
-                          <span className="text-[12px] text-slate-700">
-                            {task.businessFormat &&
-                            (task.businessFormat as string) !== '全部'
-                              ? task.businessFormat
-                              : 'ALL'}
-                          </span>
-                        </td>
-                        <td className={`${rowPadding} px-3`}>
-                          <div className="flex items-start gap-1.5">
+                          <div className="inline-flex items-center justify-center gap-1">
                             {hasChildren ? (
                               <button
                                 type="button"
@@ -997,7 +1112,7 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
                                   e.stopPropagation();
                                   toggleExpandTask(task.id);
                                 }}
-                                className="mt-0.5 p-0.5 rounded hover:bg-slate-200/70 text-slate-500 hover:text-slate-800 transition-colors cursor-pointer shrink-0"
+                                className="p-0.5 rounded hover:bg-slate-200/70 text-slate-500 hover:text-slate-800 transition-colors cursor-pointer shrink-0"
                                 aria-label={
                                   isExpanded
                                     ? `收起 ${task.title} 子项`
@@ -1018,10 +1133,31 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
                             ) : (
                               <span className="w-5 shrink-0" />
                             )}
-                            <div className="min-w-0">
-                              <div className="font-medium text-slate-900 group-hover:text-[#0095C8] transition-colors">
-                                {task.title}
-                              </div>
+                            <span>{String(task.seq).padStart(2, '0')}</span>
+                          </div>
+                        </td>
+                        <td
+                          className={`${rowPadding} px-3 font-mono text-[12px] font-semibold text-[#0095C8] tabular-nums whitespace-nowrap`}
+                        >
+                          {taskCode}
+                        </td>
+                        <td className={`${rowPadding} px-3`}>
+                          {renderDateCell(task)}
+                        </td>
+                        <td
+                          className={`${rowPadding} px-3 font-mono text-[12px] text-slate-700 tabular-nums whitespace-nowrap`}
+                        >
+                          {task.cutoffTime}
+                        </td>
+                        <td className={`${rowPadding} px-3 whitespace-nowrap`}>
+                          <span className="font-mono text-[12px] font-semibold text-slate-800">
+                            {task.module}
+                          </span>
+                        </td>
+                        <td className={`${rowPadding} px-3`}>
+                          <div className="min-w-0">
+                            <div className="font-medium text-slate-900 group-hover:text-[#0095C8] transition-colors">
+                              {task.title}
                             </div>
                           </div>
                         </td>
@@ -1035,6 +1171,15 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
                           }`}
                         >
                           {taskMode}
+                        </td>
+                        <td className={`${rowPadding} px-3 text-[12px] whitespace-nowrap`}>
+                          {task.executorScript ? (
+                            <span className="text-slate-700 font-medium">
+                              {task.executorScript}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
                         </td>
                         <td className={`${rowPadding} px-3 whitespace-nowrap`}>
                           {renderAutoStatusCell(task)}
@@ -1050,27 +1195,6 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
                         </td>
                         <td className={`${rowPadding} px-3`}>
                           {renderStatusCell(task)}
-                        </td>
-                        <td className={`${rowPadding} px-3 whitespace-nowrap`}>
-                          {task.executedBy ? (
-                            <div className="flex items-center gap-2">
-                              <UserAvatar name={task.executedBy} size="sm" />
-                              <span className="text-[12px] font-medium text-slate-800 truncate">
-                                {task.executedBy}
-                              </span>
-                            </div>
-                          ) : task.startedBy ? (
-                            <div className="flex items-center gap-2">
-                              <UserAvatar name={task.startedBy} size="sm" />
-                              <span className="text-[12px] font-medium text-[#0095C8] truncate">
-                                {task.startedBy}
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-[12px] text-slate-600">
-                              {task.wmOwner || '—'}
-                            </span>
-                          )}
                         </td>
                         <td
                           className={`${rowPadding} px-3 font-mono text-[12px] tabular-nums whitespace-nowrap`}
@@ -1115,7 +1239,7 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
                               className="bg-[#F1F5F9] hover:bg-[#E2E8F0]/60 transition-colors cursor-pointer group"
                             >
                               <td
-                                className={`${rowPadding} px-3 text-center font-mono text-[12px] font-semibold text-slate-500 tabular-nums`}
+                                className={`${rowPadding} px-3 text-center font-mono text-[12px] font-semibold text-slate-500 tabular-nums whitespace-nowrap`}
                               >
                                 {seqLabel}
                               </td>
@@ -1140,18 +1264,8 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
                                 </span>
                               </td>
                               <td
-                                className={`${rowPadding} px-3 text-center whitespace-nowrap`}
-                              >
-                                <span className="text-[12px] text-slate-700">
-                                  {child.businessFormat &&
-                                  (child.businessFormat as string) !== '全部'
-                                    ? child.businessFormat
-                                    : 'ALL'}
-                                </span>
-                              </td>
-                              <td
                                 className={`${rowPadding} px-3 ${
-                                  depth > 1 ? 'pl-14' : 'pl-9'
+                                  depth > 1 ? 'pl-10' : 'pl-6'
                                 }`}
                               >
                                 <div className="font-medium text-slate-900 group-hover:text-[#0095C8] transition-colors">
@@ -1169,6 +1283,15 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
                               >
                                 {childMode}
                               </td>
+                              <td className={`${rowPadding} px-3 text-[12px] whitespace-nowrap`}>
+                                {child.executorScript ? (
+                                  <span className="text-slate-700 font-medium">
+                                    {child.executorScript}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">—</span>
+                                )}
+                              </td>
                               <td
                                 className={`${rowPadding} px-3 whitespace-nowrap`}
                               >
@@ -1185,29 +1308,6 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
                               </td>
                               <td className={`${rowPadding} px-3`}>
                                 {renderStatusCell(child)}
-                              </td>
-                              <td
-                                className={`${rowPadding} px-3 whitespace-nowrap`}
-                              >
-                                {child.executedBy ? (
-                                  <div className="flex items-center gap-2">
-                                    <UserAvatar name={child.executedBy} size="sm" />
-                                    <span className="text-[12px] font-medium text-slate-800 truncate">
-                                      {child.executedBy}
-                                    </span>
-                                  </div>
-                                ) : child.startedBy ? (
-                                  <div className="flex items-center gap-2">
-                                    <UserAvatar name={child.startedBy} size="sm" />
-                                    <span className="text-[12px] font-medium text-[#0095C8] truncate">
-                                      {child.startedBy}
-                                    </span>
-                                  </div>
-                                ) : (
-                                  <span className="text-[12px] text-slate-600">
-                                    {child.wmOwner || '—'}
-                                  </span>
-                                )}
                               </td>
                               <td
                                 className={`${rowPadding} px-3 font-mono text-[12px] tabular-nums whitespace-nowrap`}
@@ -1279,76 +1379,54 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
             </div>
 
             <div className="p-6 space-y-5 text-[12px]">
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                <div className="sm:col-span-6">
-                  <label className="block text-slate-600 font-medium mb-1">
-                    月结期间 *
-                  </label>
-                  <input
-                    required
-                    type="month"
-                    min={minFutureMonthId}
-                    value={newPeriodId}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setNewPeriodId(val);
-                      if (/^\d{4}-\d{2}$/.test(val)) {
-                        setNewDateMapping(getDefaultDateMappingForPeriod(val));
-                        setNewTemplateFormat(getTemplateFormatForPeriod(val));
-                      }
-                    }}
-                    className="w-full h-9 px-3 font-mono tabular-nums border border-slate-300 rounded-[3px] focus:outline-none focus:border-[#0095C8]"
-                  />
-                </div>
-                <div className="sm:col-span-6">
-                  <div className="h-9 px-3 bg-[#F8FAFC] border border-slate-200 rounded-[3px] flex items-center justify-between">
-                    <span className="text-slate-500">显示期间名称</span>
-                    <span className="font-semibold text-slate-800 tabular-nums">
-                      {newPeriodId ? formatPeriodLabel(newPeriodId) : '—'}
-                    </span>
-                  </div>
-                </div>
+              <div>
+                <label className="block text-slate-600 font-medium mb-1">
+                  月结期间
+                </label>
+                <input
+                  type="month"
+                  value={newPeriodId}
+                  disabled
+                  readOnly
+                  className="w-full h-9 px-3 font-mono tabular-nums border border-slate-200 bg-slate-100 text-slate-600 rounded-[3px] cursor-not-allowed"
+                />
               </div>
 
-              {periodAlreadyExists && (
-                <div className="px-3 py-2 bg-red-50 border border-red-200 rounded-[3px] text-[12px] text-[#DC2626] flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>
-                    月结期间「{formatPeriodLabel(newPeriodId)}」已存在，请选择其他未来月份
-                  </span>
-                </div>
-              )}
-
-              {newPeriodId && newPeriodId <= currentMonthId && (
-                <div className="px-3 py-2 bg-red-50 border border-red-200 rounded-[3px] text-[12px] text-[#DC2626] flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>仅支持为未来月结期间新增事项清单</span>
-                </div>
-              )}
-
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-slate-700 font-semibold">
-                    选择结账模版类型 *
+                    选择模版 *
                   </span>
-                  <span className="text-[11px] text-slate-400">
-                    可根据需要切换月结、季结或年结
+                  <span className="text-[11px] text-slate-500">
+                    月结(1/2/4/5/7/8/10/11月) · 季结(3/6/9月) · 年结(12月)
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2.5">
                   {BUSINESS_FORMATS.map((fmt) => {
-                    const isSelected = newTemplateFormat === fmt.id;
+                    const isAllowed = fmt.id === allowedTemplateFormat;
+                    const isSelected = newTemplateFormat === fmt.id && isAllowed;
                     const count = templateCountsByFormat[fmt.id] ?? 0;
                     return (
                       <button
                         key={fmt.id}
                         type="button"
-                        onClick={() => setNewTemplateFormat(fmt.id)}
-                        className={`px-3 py-2.5 rounded-[3px] border text-left transition-colors cursor-pointer ${
+                        disabled={!isAllowed}
+                        onClick={() => {
+                          if (!isAllowed) return;
+                          setNewTemplateFormat(fmt.id);
+                        }}
+                        className={`px-3 py-2.5 rounded-[3px] border text-left transition-colors ${
                           isSelected
-                            ? 'border-[#0095C8] bg-[#E6F7FC] text-[#0369A1]'
-                            : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                            ? 'border-[#0095C8] bg-[#E6F7FC] text-[#0369A1] cursor-pointer'
+                            : isAllowed
+                            ? 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer'
+                            : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed opacity-70'
                         }`}
+                        title={
+                          isAllowed
+                            ? `选择${fmt.label}模版`
+                            : `${fmt.label}模版不适用于 ${newPeriodId}`
+                        }
                       >
                         <div className="flex items-center justify-between">
                           <span className="text-[13px] font-semibold">
@@ -1359,7 +1437,7 @@ export const ClosingTrackerView: React.FC<ClosingTrackerViewProps> = ({
                           )}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
-                          共 {count} 项事项
+                          {isAllowed ? `共 ${count} 项事项` : '不适用当前月份'}
                         </div>
                       </button>
                     );

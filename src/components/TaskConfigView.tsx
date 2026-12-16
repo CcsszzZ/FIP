@@ -471,11 +471,23 @@ export const TaskConfigView: React.FC<TaskConfigViewProps> = ({
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-auto">
-          <table className="w-full text-left border-collapse min-w-[1200px]">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+          <table className="w-full table-fixed text-left border-collapse">
+            <colgroup>
+              <col className="w-[4%]" />
+              <col className="w-[5%]" />
+              <col className="w-[8%]" />
+              <col className="w-[11%]" />
+              <col className="w-[7%]" />
+              <col className="w-[6%]" />
+              <col className="w-[29%]" />
+              <col className="w-[9%]" />
+              <col className="w-[12%]" />
+              <col className="w-[9%]" />
+            </colgroup>
             <thead className="sticky top-0 z-20 bg-[#F8FAFC]">
               <tr className="bg-[#F8FAFC] text-[12px] font-semibold text-slate-600 text-center whitespace-nowrap">
-                <th className="py-2.5 px-3 w-10 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">
+                <th className="py-2.5 px-2 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">
                   <button
                     type="button"
                     onClick={toggleSelectAll}
@@ -489,22 +501,21 @@ export const TaskConfigView: React.FC<TaskConfigViewProps> = ({
                     )}
                   </button>
                 </th>
-                <th className="py-2.5 px-3 w-14 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">序号</th>
-                <th className="py-2.5 px-3 w-24 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">任务编码</th>
-                <th className="py-2.5 px-3 w-36 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">工作日</th>
-                <th className="py-2.5 px-3 w-24 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">截止时间</th>
-                <th className="py-2.5 px-3 w-24 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">模块</th>
-                <th className="py-2.5 px-3 min-w-[260px] text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">月结事项</th>
-                <th className="py-2.5 px-3 w-28 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">任务执行方式</th>
-                <th className="py-2.5 px-3 min-w-[200px] text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">事项执行器</th>
-                <th className="py-2.5 px-3 w-48 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">负责角色</th>
-                <th className="py-2.5 px-3 w-24 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">操作</th>
+                <th className="py-2.5 px-2 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">序号</th>
+                <th className="py-2.5 px-2 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">任务编码</th>
+                <th className="py-2.5 px-2 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">工作日</th>
+                <th className="py-2.5 px-2 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">截止时间</th>
+                <th className="py-2.5 px-2 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">模块</th>
+                <th className="py-2.5 px-2 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">月结事项</th>
+                <th className="py-2.5 px-2 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">任务执行方式</th>
+                <th className="py-2.5 px-2 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">负责角色</th>
+                <th className="py-2.5 px-2 text-center whitespace-nowrap bg-[#F8FAFC] shadow-[inset_0_-1px_0_0_#e2e8f0]">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-[12px]">
               {filteredTasks.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="py-12 text-center text-slate-500 text-[13px]">
+                  <td colSpan={10} className="py-12 text-center text-slate-500 text-[13px]">
                     <div>没有匹配当前筛选条件的配置事项</div>
                     <button
                       type="button"
@@ -532,7 +543,7 @@ export const TaskConfigView: React.FC<TaskConfigViewProps> = ({
                         isSelected ? 'bg-[#F0F9FF]' : 'hover:bg-slate-50/80'
                       }`}
                     >
-                      <td className={`${rowPadding} px-3 text-center`}>
+                      <td className={`${rowPadding} px-2 text-center`}>
                         <button
                           type="button"
                           onClick={() => toggleSelectOne(task.id)}
@@ -547,34 +558,34 @@ export const TaskConfigView: React.FC<TaskConfigViewProps> = ({
                         </button>
                       </td>
                       <td
-                        className={`${rowPadding} px-3 text-center font-mono font-semibold text-slate-500 tabular-nums`}
+                        className={`${rowPadding} px-2 text-center font-mono font-semibold text-slate-500 tabular-nums`}
                       >
                         {displaySeq}
                       </td>
                       <td
-                        className={`${rowPadding} px-3 text-center font-mono font-semibold text-[#0095C8] tabular-nums whitespace-nowrap`}
+                        className={`${rowPadding} px-2 text-center font-mono font-semibold text-[#0095C8] tabular-nums whitespace-nowrap`}
                       >
                         {taskCode}
                       </td>
-                      <td className={`${rowPadding} px-3 text-center whitespace-nowrap`}>
+                      <td className={`${rowPadding} px-2 text-center whitespace-nowrap`}>
                         <span className="text-slate-700">{task.workdayLabel}</span>
                       </td>
                       <td
-                        className={`${rowPadding} px-3 text-center font-mono tabular-nums text-slate-700 whitespace-nowrap`}
+                        className={`${rowPadding} px-2 text-center font-mono tabular-nums text-slate-700 whitespace-nowrap`}
                       >
                         {task.cutoffTime}
                       </td>
-                      <td className={`${rowPadding} px-3 text-center whitespace-nowrap`}>
+                      <td className={`${rowPadding} px-2 text-center whitespace-nowrap`}>
                         <span className="font-mono font-semibold text-slate-800">
                           {task.module}
                         </span>
                       </td>
-                      <td className={`${rowPadding} px-3`}>
-                        <div className="font-medium text-slate-900">
+                      <td className={`${rowPadding} px-2`}>
+                        <div className="font-medium text-slate-900 whitespace-normal break-words leading-snug">
                           {task.title}
                         </div>
                       </td>
-                      <td className={`${rowPadding} px-3 text-center whitespace-nowrap`}>
+                      <td className={`${rowPadding} px-2 text-center whitespace-nowrap`}>
                         <span
                           className={`font-medium ${
                             taskMode === '自动'
@@ -587,22 +598,13 @@ export const TaskConfigView: React.FC<TaskConfigViewProps> = ({
                           {taskMode}
                         </span>
                       </td>
-                      <td className={`${rowPadding} px-3 text-center whitespace-nowrap`}>
-                        {task.executorScript ? (
-                          <span className="text-slate-700 font-medium">
-                            {task.executorScript}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
-                      <td className={`${rowPadding} px-3 text-center whitespace-nowrap`}>
-                        <span className="text-slate-800">
+                      <td className={`${rowPadding} px-2 text-center`}>
+                        <span className="text-slate-800 whitespace-normal break-words">
                           {task.wmOwner || '—'}
                         </span>
                       </td>
                       <td
-                        className={`${rowPadding} px-3 text-right whitespace-nowrap`}
+                        className={`${rowPadding} px-2 text-center whitespace-nowrap`}
                       >
                         <button
                           type="button"
